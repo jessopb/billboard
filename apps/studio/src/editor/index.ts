@@ -1,0 +1,58 @@
+import type { CanvasSize } from '@billboard/schema';
+import type { SlideContent } from '@billboard/renderer';
+
+/**
+ * The Studio's view of the editor. Nothing outside this folder may import GrapesJS
+ * or read the editor document, so the engine can be replaced without touching the schema.
+ */
+export type ElementKind = 'text' | 'image' | 'shape';
+export type LayerMove = 'front' | 'forward' | 'backward' | 'back';
+export type StyleName = 'left' | 'top' | 'width' | 'height' | 'font-size' | 'font-weight' | 'text-align' | 'color' | 'background-color';
+
+export interface ElementInfo {
+  id: string;
+  kind: ElementKind;
+  label: string;
+}
+
+export interface SelectedElement extends ElementInfo {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  fontSize: number;
+  bold: boolean;
+  align: string;
+  color: string;
+  background: string;
+}
+
+export interface EditorState {
+  /** Top layer first. */
+  layers: ElementInfo[];
+  selected: SelectedElement | null;
+}
+
+export interface EditorOptions {
+  container: HTMLElement;
+  canvas: CanvasSize;
+  document: { engine: string; data: Record<string, unknown> };
+  onState(state: EditorState): void;
+  onEdit(): void;
+}
+
+export interface SlideEditor {
+  getDocument(): { engine: string; data: Record<string, unknown> };
+  exportSlides(): SlideContent[];
+  add(kind: ElementKind, options?: { src?: string }): void;
+  select(id: string): void;
+  setStyle(name: StyleName, value: string): void;
+  moveLayer(move: LayerMove): void;
+  remove(): void;
+  undo(): void;
+  redo(): void;
+  fit(): void;
+  destroy(): void;
+}
+
+export { createGrapesEditor as createSlideEditor } from './grapes.ts';

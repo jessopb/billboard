@@ -1,0 +1,30 @@
+# Billboard
+
+Local-first digital signage: design slides in a browser (GrapesJS), publish them, loop them fullscreen on a store NUC. It must work with no internet and no central server.
+
+- `BILLBOARD_SPEC.md`: the owner's brief and source of truth. Don't edit it; record deviations in `docs/DECISIONS.md`.
+- `docs/PLAN.md`: milestones, broken into steps, with status. Work on the first incomplete step.
+- `docs/DECISIONS.md`: architectural decisions, deviations and open questions.
+
+## Status
+
+Step 1.1 is done: a single-slide editor with preview and save. `README.md` lists the commands; run `npm run typecheck`, `npm test` and `npm run test:e2e` before calling a step finished.
+
+## Rules
+
+- **Offline first.** Studio, Player and the local API never need an external host at runtime: no CDNs, remote fonts or telemetry. This includes GrapesJS defaults, which can pull in remote assets.
+- **Player stays small.** `apps/player` and `packages/renderer` must never import GrapesJS or Studio code.
+- **One renderer.** Studio preview and Player both render through `packages/renderer`. Fix visual differences there, not in either app.
+- **GrapesJS stays in `apps/studio/src/editor/`.** Everything else uses the `SlideEditor` interface there and treats `editorDocument.data` as opaque. A unit test enforces this.
+- **Published revisions are immutable.** Saving a draft never changes what is playing. Publishing creates a new revision; activating one is a separate step.
+- **Slide HTML is untrusted.** Render it only in a sandboxed iframe with a restrictive CSP and no scripts. Validate every bundle import (schema, paths, checksums, size limits).
+- **Shared types live in `packages/schema`.** Validate at each boundary: API input, bundle import, reading from disk.
+- **Standalone never depends on central.** Auth and accounts must not leak into local mode.
+- No new framework or infrastructure without a concrete need. Next.js, Electron, queues and microservices are ruled out for the MVP.
+
+## Working agreement
+
+- Keep the app runnable between steps.
+- Tick a PLAN item only after running it. Say what was verified and what was assumed.
+- Ask before deploying, provisioning cloud resources, changing DNS or touching a real store device.
+- Never commit secrets, `.env` or local data (`data/`).

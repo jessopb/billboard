@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "sample",
+  "title": "Sample presentation",
+  "canvas": { "width": 1920, "height": 1080 },
+  "slides": [{ "id": "slide-1", "name": "Welcome", "durationMs": 8000 }],
+  "editorDocument": {
+    "engine": "grapesjs",
+    "data": {
+      "assets": [],
+      "styles": [
+        { "selectors": ["#backdrop"], "style": { "position": "absolute", "left": "0px", "top": "0px", "width": "1920px", "height": "1080px", "background-color": "#12343b" } },
+        { "selectors": ["#photo"], "style": { "position": "absolute", "left": "1060px", "top": "190px", "width": "700px", "height": "700px" } },
+        { "selectors": ["#headline"], "style": { "position": "absolute", "left": "140px", "top": "300px", "width": "820px", "color": "#ffffff", "font-size": "130px", "font-weight": "700" } },
+        { "selectors": ["#subhead"], "style": { "position": "absolute", "left": "140px", "top": "660px", "width": "780px", "color": "#f2c14e", "font-size": "56px" } }
+      ],
+      "pages": [
+        {
+          "id": "slide-1",
+          "frames": [
+            {
+              "component": {
+                "type": "wrapper",
+                "components": [
+                  { "type": "slide-shape", "attributes": { "id": "backdrop" } },
+                  { "type": "slide-image", "attributes": { "id": "photo", "src": "assets/sample.png", "alt": "Sample picture" } },
+                  { "type": "slide-text", "attributes": { "id": "headline" }, "components": [{ "type": "textnode", "content": "Welcome to the store" }] },
+                  { "type": "slide-text", "attributes": { "id": "subhead" }, "components": [{ "type": "textnode", "content": "Open daily, 9 to 6" }] }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

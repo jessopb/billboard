@@ -1,0 +1,45 @@
+# Decisions
+
+Status: **proposed** (not yet used in code), **accepted**, or **superseded**.
+
+## Architecture
+
+| # | Decision | Why | Status |
+| --- | --- | --- | --- |
+| 1 | npm workspaces, TypeScript, Node 24 | Workspaces come from the brief; Node 24 is installed on the dev machine | accepted |
+| 2 | Fastify for the API, one codebase with `local` and `central` configurations | Small, typed, and has plugins for static files and uploads | accepted |
+| 3 | Zod schemas in `packages/schema`, with types inferred from them | One definition serves both validation and types | accepted |
+| 4 | SQLite (`better-sqlite3`) for metadata; assets and revisions as files on disk | Bundles can be inspected, copied and swapped atomically | proposed |
+| 5 | One GrapesJS **page per slide**, in one project | Slides share assets and styles, and the whole project saves as one JSON document | accepted |
+| 6 | Slide order, duration and transitions live in our model, keyed by slide ID, not inside GrapesJS data | The Player and manifest can use them without understanding GrapesJS | accepted |
+| 7 | Slides are fixed-size canvases (default 1920×1080) with absolutely positioned elements, scaled as a whole by the renderer | Signage needs free placement and identical output at any screen size; GrapesJS defaults to flowing web-page layout | accepted |
+| 8 | Each slide renders in an iframe with `sandbox` set and neither `allow-scripts` nor `allow-same-origin` | Isolates slide content from the management UI and API | accepted |
+| 9 | A revision has an opaque unique ID; the central service may add a display number | IDs decide whether to update, and remain unique when bundles move between machines | proposed |
+| 10 | Only `apps/studio/src/editor/` may use GrapesJS; the schema stores its data as an opaque document tagged with the engine name | The editor can change without changing the presentation format | accepted |
+| 11 | The editor canvas and the exported slide share one base stylesheet, in `packages/renderer` | This is what keeps the two identical | accepted |
+| 12 | Browser tests run against the built Studio | Vite allows one dev server per project, so tests would otherwise clash with `npm run dev` | accepted |
+
+### Consequences to watch
+
+- **#7:** Works well, after fixing three GrapesJS 0.23 behaviours in the editor folder: the first click after a drag was ignored, snapping missed its guide unless zoom was 100%, and the slide size animated on load. The first two fixes rely on GrapesJS internals, so rerun `npm run test:e2e` after upgrading it.
+- **#7:** GrapesJS drags only one element at a time in this mode, so multi-selection is off for now.
+- **Offline:** GrapesJS by default sends telemetry and loads an icon font from a CDN. Both are switched off.
+- **Fonts:** Slides use the system's Arial or Liberation Sans, so text could wrap differently on a NUC with other fonts. Bundle fonts before publishing (3.2).
+- **#8:** A sandboxed iframe has an opaque origin. Images load normally (verified); bundled fonts will need CORS headers from the local service.
+
+## Open questions
+
+None of these block milestones 1–3.
+
+| Question | Working assumption | Needed by |
+| --- | --- | --- |
+| Local admin access | On the device only; authenticated LAN access later | M4 |
+| NUC OS version and display resolution | Current Ubuntu LTS, 1920×1080 landscape | M4 |
+| Central auth provider, user or organization ownership | Undecided | M5 |
+| Can a managed device be overridden locally? | Yes, explicitly and visibly | M6 |
+| VPS domain and retention policy | Undecided | M7 |
+| Audio, video, scheduled playlists | Not in the MVP | After the MVP |
+
+## Deviations from the brief
+
+None.

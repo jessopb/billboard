@@ -1,0 +1,190 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+import pixelmatch from 'pixelmatch';
+import { PNG } from 'pngjs';
+
+const sample = readFileSync('fixtures/sample/project.json', 'utf8');
+const FRAME = 'main iframe.gjs-frame';
+const slide = (page: Page) => page.frameLocator(FRAME);
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+
+/** Position and size in slide pixels. */
+const box = (page: Page, selector: string) =>
+  slide(page).locator(selector).evaluate((el: HTMLElement) => [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight]);
+const layers = (page: Page) => page.getByRole('region', { name: 'Layers' }).getByRole('button').allTextContents();
+
+async function open(page: Page, { fixture = true } = {}) {
+  // Tests that don't save get a fixed project, so they can run in parallel.
+  if (fixture) await page.route('**/api/project', (route) => route.fulfill({ contentType: 'application/json', body: sample }));
+  await page.goto('/');
+  await expect(page.getByRole('region', { name: 'Layers' }).getByRole('button')).toHaveCount(4);
+}
+
+async function scaleOf(page: Page) {
+  return (await page.locator(FRAME).boundingBox())!.width / 1920;
+}
+
+async function drag(page: Page, x: number, y: number, dx: number, dy: number) {
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, y + dy, { steps: 8 });
+  await page.mouse.up();
+}
+
+async function grab(page: Page, selector: string, dx: number, dy: number) {
+  const scale = await scaleOf(page);
+  const from = (await slide(page).locator(selector).boundingBox())!;
+  await drag(page, from.x + from.width / 2, from.y + from.height / 2, dx * scale, dy * scale);
+}
+
+async function resize(page: Page, handle: string, dx: number, dy: number) {
+  const scale = await scaleOf(page);
+  const from = (await page.locator(`.gjs-resizer-h-${handle}`).boundingBox())!;
+  await drag(page, from.x + from.width / 2, from.y + from.height / 2, dx * scale, dy * scale);
+}
+
+async function exportedHtml(page: Page) {
+  await button(page, 'Preview').click();
+  const html = await page.getByTitle('Slide preview').getAttribute('srcdoc');
+  await button(page, 'Close').click();
+  return html!;
+}
+
+for (const viewport of [{ width: 1100, height: 700 }, { width: 1800, height: 700 }]) {
+  test(`the whole 1920×1080 slide fits a ${viewport.width}×${viewport.height} window`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await open(page);
+    const [area, frame] = [(await page.locator('main').boundingBox())!, (await page.locator(FRAME).boundingBox())!];
+    expect(frame.width / frame.height).toBeCloseTo(16 / 9, 1);
+    expect(frame.x).toBeGreaterThanOrEqual(area.x);
+    expect(frame.y).toBeGreaterThanOrEqual(area.y);
+    expect(frame.x + frame.width).toBeLessThanOrEqual(area.x + area.width);
+    expect(frame.y + frame.height).toBeLessThanOrEqual(area.y + area.height);
+    expect(await slide(page).locator('.slide-root').evaluate((el: HTMLElement) => [el.offsetWidth, el.offsetHeight])).toEqual([1920, 1080]);
+  });
+}
+
+test('elements drag and resize freely without moving anything else', async ({ page }) => {
+  await open(page);
+  await grab(page, '#headline', 100, -150);
+  await expect.poll(() => box(page, '#headline')).toEqual([240, 150, 820, 312]);
+  // One click right after a drag must select the next element.
+  await slide(page).locator('#photo').click();
+  await expect(page.getByRole('region', { name: 'Selected element' }).getByRole('heading')).toHaveText('Image');
+  await resize(page, 'br', -100, -100);
+  await expect.poll(() => box(page, '#photo')).toEqual([1060, 190, 600, 600]);
+  await resize(page, 'cl', -100, 0);
+  await expect.poll(() => box(page, '#photo')).toEqual([960, 190, 700, 600]);
+  // Dragging the image over the text must not push the text.
+  await grab(page, '#photo', -500, 80);
+  // Here one screen pixel covers about two slide pixels, so a free drag is only accurate to 1px.
+  await expect.poll(async () => Math.abs((await box(page, '#photo'))[1]! - 270)).toBeLessThanOrEqual(1);
+  expect((await box(page, '#photo')).slice(2)).toEqual([700, 600]);
+  expect(await box(page, '#headline')).toEqual([240, 150, 820, 312]);
+  expect(await box(page, '#subhead')).toEqual([140, 660, 780, 67]);
+});
+
+test('dragging snaps exactly to the slide centre while zoomed out', async ({ page }) => {
+  await open(page);
+  expect(await scaleOf(page)).toBeLessThan(0.6);
+  await grab(page, '#photo', -445, 5);
+  await expect.poll(() => box(page, '#photo')).toEqual([610, 190, 700, 700]);
+});
+
+test('layers reorder, and undo restores them', async ({ page }) => {
+  await open(page);
+  const original = ['Open daily, 9 to 6', 'Welcome to the store', 'Image', 'Shape'];
+  expect(await layers(page)).toEqual(original);
+  await button(page, 'Image').click();
+  await button(page, 'Forward').click();
+  await expect.poll(() => layers(page)).toEqual(['Open daily, 9 to 6', 'Image', 'Welcome to the store', 'Shape']);
+  await button(page, 'To front').click();
+  await expect.poll(() => layers(page)).toEqual(['Image', 'Open daily, 9 to 6', 'Welcome to the store', 'Shape']);
+  await button(page, 'Backward').click();
+  await expect.poll(() => layers(page)).toEqual(['Open daily, 9 to 6', 'Image', 'Welcome to the store', 'Shape']);
+  await button(page, 'To back').click();
+  await expect.poll(() => layers(page)).toEqual(['Open daily, 9 to 6', 'Welcome to the store', 'Shape', 'Image']);
+  for (let i = 0; i < 4; i++) await button(page, 'Undo').click();
+  await expect.poll(() => layers(page)).toEqual(original);
+});
+
+test('added elements can be placed by number, nudged and deleted', async ({ page }) => {
+  await open(page);
+  await button(page, 'Add shape').click();
+  const x = page.getByLabel('X', { exact: true });
+  await expect(x).toHaveValue('660');
+  // Backspace in a field must edit the number, not delete the element.
+  await x.press('End');
+  await x.press('Backspace');
+  await x.fill('300');
+  await x.press('Enter');
+  await expect(page.getByRole('region', { name: 'Layers' }).getByRole('button')).toHaveCount(5);
+  await x.blur();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(x).toHaveValue('311');
+  await page.keyboard.press('Delete');
+  await expect(page.getByRole('region', { name: 'Layers' }).getByRole('button')).toHaveCount(4);
+});
+
+test('exported HTML matches the editor pixel for pixel, outside GrapesJS', async ({ page, browser }, info) => {
+  // This window size makes the editor show the slide at exactly 100%.
+  await page.setViewportSize({ width: 1920 + 80 + 270, height: 1080 + 80 + 52 });
+  await open(page);
+  expect(await scaleOf(page)).toBeCloseTo(1, 5);
+
+  await grab(page, '#photo', -300, 40);
+  await button(page, 'Backward').click();
+  await button(page, 'Forward').click();
+  await button(page, 'Add text').click();
+  const added = page.getByLabel('Y', { exact: true });
+  await added.fill('900');
+  await added.press('Enter');
+  await button(page, 'Add shape').click();
+  await resize(page, 'br', 77, -133);
+  const html = await exportedHtml(page);
+  expect(html).not.toMatch(/gjs|<script/i);
+
+  // Hide the editor's selection tools and leave only the slide.
+  await page.addStyleTag({ content: '.gjs-tools, .gjs-cv-canvas__spots { visibility: hidden !important; }' });
+  await slide(page).locator('body').evaluate((body) => {
+    body.querySelectorAll('.gjs-selected, .gjs-hovered').forEach((el) => el.classList.remove('gjs-selected', 'gjs-hovered'));
+  });
+  await page.mouse.move(2, 2);
+  const frame = (await page.locator(FRAME).boundingBox())!;
+  const inEditor = await page.screenshot({ clip: { x: Math.round(frame.x), y: Math.round(frame.y), width: 1920, height: 1080 } });
+
+  const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1920, height: 1080 } });
+  const plain = await context.newPage();
+  await plain.route('**/exported.html', (route) => route.fulfill({ contentType: 'text/html', body: html }));
+  await plain.goto('http://localhost:3110/exported.html');
+  const outside = await plain.screenshot();
+  await context.close();
+
+  const [a, b] = [PNG.sync.read(inEditor), PNG.sync.read(outside)];
+  const diff = new PNG({ width: 1920, height: 1080 });
+  const changed = pixelmatch(a.data, b.data, diff.data, 1920, 1080, { threshold: 0, includeAA: true });
+  // Kept in test-results/ so the comparison can be checked by eye.
+  writeFileSync(info.outputPath('editor.png'), inEditor);
+  writeFileSync(info.outputPath('exported.png'), outside);
+  writeFileSync(info.outputPath('diff.png'), PNG.sync.write(diff));
+  expect(changed).toBe(0);
+});
+
+test('text edits are saved, survive a reload and use no outside server', async ({ page }) => {
+  const outside: string[] = [];
+  page.on('request', (request) => {
+    if (/^(https?|wss?):/.test(request.url()) && new URL(request.url()).host !== 'localhost:3110') outside.push(request.url());
+  });
+  await open(page, { fixture: false });
+  await slide(page).locator('#subhead').dblclick();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Fresh bread every morning');
+  // Save while still typing: the edit must not be lost.
+  await button(page, 'Save').click();
+  await expect(page.getByRole('status')).toHaveText('Saved');
+  await page.reload();
+  await expect(slide(page).locator('#subhead')).toHaveText('Fresh bread every morning');
+  expect(await box(page, '#subhead')).toEqual([140, 660, 780, 67]);
+  expect(outside).toEqual([]);
+});
