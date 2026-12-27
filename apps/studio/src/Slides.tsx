@@ -46,7 +46,7 @@ export function Slides({ disabled, canvas, slides, contents, openId, onOpen, onA
               onClick={() => onOpen(slide.id)}
             >
               <span className="number">{i + 1}</span>
-              <Thumbnail canvas={canvas} content={contents.get(slide.id)} video={slide.backgroundVideo} />
+              <Thumbnail canvas={canvas} content={contents.get(slide.id)} slide={slide} />
               <span className="badge">{slide.backgroundVideo && <Video aria-label="Has a background video" />}{slide.durationMs / 1000}s</span>
             </button>
           </li>
@@ -58,33 +58,42 @@ export function Slides({ disabled, canvas, slides, contents, openId, onOpen, onA
 }
 
 /** The real slide, scaled down. The old picture stays until the new one is ready, so it never flickers. */
-function Thumbnail({ canvas, content, video }: { canvas: CanvasSize; content?: SlideContent; video?: string }) {
+function Thumbnail({ canvas, content, slide: { backgroundColor, backgroundImage, backgroundVideo: video } }: { canvas: CanvasSize; content?: SlideContent; slide: Slide }) {
   const box = useRef<HTMLSpanElement>(null);
-  const html = useMemo(() => content && buildSlideDocument(content, canvas, { overVideo: Boolean(video) }), [content?.html, content?.css, canvas, video]);
+  const html = useMemo(() => content && buildSlideDocument(content, canvas, { backgroundColor, backgroundImage, backgroundVideo: video }),
+    [content?.html, content?.css, canvas, backgroundColor, backgroundImage, video]);
 
   useEffect(() => {
     if (!html || !box.current) return;
     const holder = box.current;
-    const slide = mountSlide({ srcdoc: html }, canvas, video);
-    // Slightly too large, so rounding never leaves a gap at the edge.
-    const fit = () => slide.fit({ width: holder.clientWidth + 2, height: holder.clientHeight + 2 });
-    fit();
-    const old = [...holder.children];
-    let current = true;
-    slide.element.style.visibility = 'hidden';
-    holder.append(slide.element);
-    void slide.ready.then(() => {
-      if (!current) return;
-      slide.element.style.visibility = '';
-      old.forEach((element) => element.remove());
-    });
-    const resized = new ResizeObserver(fit);
-    resized.observe(holder);
+    let drop = () => {};
+    // Waits a moment, as choosing a colour sends many changes a second.
+    const timer = setTimeout(() => {
+      const slide = mountSlide({ srcdoc: html }, canvas, video);
+      // Slightly too large, so rounding never leaves a gap at the edge.
+      const fit = () => slide.fit({ width: holder.clientWidth + 2, height: holder.clientHeight + 2 });
+      fit();
+      const old = [...holder.children];
+      let current = true;
+      slide.element.style.visibility = 'hidden';
+      holder.append(slide.element);
+      void slide.ready.then(() => {
+        if (!current) return;
+        slide.element.style.visibility = '';
+        old.forEach((element) => element.remove());
+      });
+      const resized = new ResizeObserver(fit);
+      resized.observe(holder);
+      drop = () => {
+        current = false;
+        resized.disconnect();
+        // Finished pictures are removed by their replacement.
+        if (slide.element.style.visibility === 'hidden') slide.element.remove();
+      };
+    }, 100);
     return () => {
-      current = false;
-      resized.disconnect();
-      // Finished pictures are removed by their replacement.
-      if (slide.element.style.visibility === 'hidden') slide.element.remove();
+      clearTimeout(timer);
+      drop();
     };
   }, [html, canvas, video]);
 

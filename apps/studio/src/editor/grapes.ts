@@ -1,10 +1,11 @@
 import grapesjs, { type Component, type ProjectData } from 'grapesjs';
 import 'grapesjs/dist/css/grapes.min.css';
 import './editor.css';
-import { OVER_VIDEO_CSS, SLIDE_ROOT_CLASS, slideBaseCss, styleBackgroundVideo } from '@billboard/renderer';
+import { SLIDE_ROOT_CLASS, slideBackgroundCss, slideBaseCss, styleBackgroundVideo } from '@billboard/renderer';
 import { ELEMENT_TYPES, kindOf, registerElements } from './elements.ts';
 import { fixSnapping } from './snapping.ts';
-import type { EditorOptions, ElementInfo, ElementKind, SelectedElement, SlideEditor } from './index.ts';
+import type { SlideBackground } from '@billboard/schema';
+import type { EditorOptions, ElementInfo, ElementKind, SelectedElement, SlideEditor, StyleName } from './index.ts';
 
 const ENGINE = 'grapesjs';
 
@@ -99,27 +100,40 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
   function prepareRoot(): void {
     root().set({ selectable: false, hoverable: false, highlightable: false, stylable: false, removable: false, copyable: false });
     root().getEl()?.classList.add(SLIDE_ROOT_CLASS);
-    drawVideo();
+    drawBackground();
+    // Shows typing in the layer list straight away.
+    root().getEl()?.ownerDocument.body.addEventListener('input', onTyping);
   }
+  const onTyping = () => {
+    emitState();
+    onEdit();
+  };
 
   /** Placed beside the slide in the canvas, so it is never part of the editor document. */
-  let videoSrc: string | undefined;
-  function drawVideo(): void {
+  let background: SlideBackground = {};
+  function drawBackground(): void {
     const el = root().getEl();
     const body = el?.ownerDocument.body;
     if (!el || !body) return;
+    let style = body.querySelector<HTMLStyleElement>('style[data-background]');
+    if (!style) {
+      style = el.ownerDocument.createElement('style');
+      style.dataset.background = '';
+      // Last, so it wins over the base styles GrapesJS puts in the body.
+      body.append(style);
+    }
+    style.textContent = slideBackgroundCss(background);
+
+    const src = background.backgroundVideo;
     const shown = body.querySelector<HTMLVideoElement>('video[data-background]');
-    if (shown?.getAttribute('src') === videoSrc) return;
+    if (shown?.getAttribute('src') === src) return;
     shown?.remove();
-    body.querySelector('style[data-background]')?.remove();
-    if (!videoSrc) return;
+    if (!src) return;
     const video = el.ownerDocument.createElement('video');
-    const style = el.ownerDocument.createElement('style');
-    video.dataset.background = style.dataset.background = '';
+    video.dataset.background = '';
     styleBackgroundVideo(video, canvas);
-    video.src = videoSrc;
-    style.textContent = OVER_VIDEO_CSS;
-    body.prepend(video, style);
+    video.src = src;
+    body.prepend(video);
     video.play().catch(() => {});
   }
 
@@ -131,8 +145,49 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
   // that click for direct drags, so the flag would swallow the user's next one instead.
   editor.on('component:drag:end', () => setTimeout(() => editor.getModel().unset('_cmpDrag')));
 
+  /** A style being changed live, with the value to go back to on undo. */
+  let live: { component: Component; name: StyleName; before: string | undefined; timer: number } | undefined;
+
+  function setStyle(name: StyleName, value: string): void {
+    const component = selectedElement();
+    if (!component) return;
+    if (live?.component !== component || live.name !== name) {
+      finishLive();
+      live = { component, name, before: component.getStyle()[name] as string | undefined, timer: 0 };
+    }
+    clearTimeout(live!.timer);
+    live!.timer = window.setTimeout(finishLive, 600);
+    component.addStyle({ [name]: value }, { avoidStore: true });
+    editor.refresh({ tools: true });
+  }
+
+  /** Records a run of live changes as one undo step, from the first value to the last. */
+  function finishLive(): void {
+    if (!live) return;
+    const { component, name, before, timer } = live;
+    live = undefined;
+    clearTimeout(timer);
+    const { [name]: after, ...others } = component.getStyle();
+    if (after === before) return;
+    component.setStyle(before === undefined ? others : { ...others, [name]: before }, { avoidStore: true });
+    component.addStyle({ [name]: after });
+  }
+  editor.on('component:deselected component:drag:start component:resize:start command:run:before:core:undo command:run:before:core:redo', finishLive);
+
+  /** `to` counts from the back. */
+  function reorder(component: Component, to: number): void {
+    const from = component.index();
+    if (to === from || to < 0 || to >= root().components().length) return;
+    finishLive();
+    // `at` counts positions before the element is taken out, so moving up needs one more.
+    component.move(root(), { at: to > from ? to + 1 : to });
+    editor.select(component);
+    emitState();
+  }
+
   /** GrapesJS would also undo slide changes, so history covers only the open slide. */
   function changeSlides(change: () => unknown): void {
+    finishLive();
     editor.select();
     editor.UndoManager.skip(change);
     editor.UndoManager.clear();
@@ -142,6 +197,7 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
   }
 
   function addElement(kind: ElementKind, width: number, height: number | null, props: object, style: object = {}): void {
+    finishLive();
     const [added] = root().append({
       type: ELEMENT_TYPES[kind],
       ...props,
@@ -161,6 +217,7 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
     const component = selectedElement();
     const el = component?.getEl();
     if (component && el && !editor.getEditing()) {
+      finishLive();
       component.addStyle({ left: `${el.offsetLeft + dx}px`, top: `${el.offsetTop + dy}px` });
       editor.refresh({ tools: true });
     }
@@ -202,6 +259,7 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
 
   return {
     async finishEditing() {
+      finishLive();
       const view = editor.getEditing()?.getView() as { disableEditing?(): Promise<void> } | undefined;
       await view?.disableEditing?.();
       // GrapesJS reports the change slightly later.
@@ -234,39 +292,42 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
     openSlide(id) {
       if (editor.Pages.getSelected()?.getId() !== id) changeSlides(() => editor.Pages.select(id));
     },
-    showVideo(src) {
-      videoSrc = src;
-      drawVideo();
+    showBackground(next) {
+      background = next;
+      drawBackground();
     },
     removeSlide: (id) => changeSlides(() => editor.Pages.remove(id)),
 
     select: (id) => void editor.select(id === null ? undefined : find(id)),
 
-    setStyle(name, value) {
-      selectedElement()?.addStyle({ [name]: value });
-      editor.refresh({ tools: true });
-    },
+    setStyle,
 
     moveLayer(move) {
       const component = selectedElement();
       if (!component) return;
       const from = component.index();
       const last = root().components().length - 1;
-      const to = { front: last, forward: Math.min(from + 1, last), backward: Math.max(from - 1, 0), back: 0 }[move];
-      if (to === from) return;
-      // `at` counts positions before the element is taken out, so moving up needs one more.
-      component.move(root(), { at: to > from ? to + 1 : to });
-      editor.select(component);
-      emitState();
+      reorder(component, { front: last, forward: Math.min(from + 1, last), backward: Math.max(from - 1, 0), back: 0 }[move]);
+    },
+    placeLayer(id, position) {
+      const component = find(id);
+      if (component) reorder(component, root().components().length - 1 - position);
     },
 
     remove: () => void selectedElement()?.remove(),
-    undo: () => void editor.UndoManager.undo(),
-    redo: () => void editor.UndoManager.redo(),
+    undo() {
+      finishLive();
+      editor.UndoManager.undo();
+    },
+    redo() {
+      finishLive();
+      editor.UndoManager.redo();
+    },
     fit,
 
     destroy() {
       ready = false;
+      clearTimeout(live?.timer);
       cancelAnimationFrame(scheduled);
       resizeObserver.disconnect();
       container.removeEventListener('click', onClick);

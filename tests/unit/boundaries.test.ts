@@ -19,6 +19,6 @@ test('slides scale to fit and are centred, never distorted', () => {
 });
 
 test('slide CSS cannot break out of its style element', () => {
-  const html = buildSlideDocument({ id: 'a', html: '', css: '</style><script>alert(1)</script>' }, canvas);
+  const html = buildSlideDocument({ id: 'a', html: '', css: '</style><script>alert(1)</script>' }, canvas, {});
   expect(html).not.toContain('</style><script>');
 });

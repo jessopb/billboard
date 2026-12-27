@@ -74,7 +74,7 @@ export function App() {
     };
   }, [project, edited, fail]);
 
-  useEffect(() => editor.current?.showVideo(videoUrl), [project, openId, videoUrl]);
+  useEffect(() => editor.current?.showBackground(openedSlide ?? {}), [project, openedSlide]);
 
   const currentProject = (): Project => ({ ...project!, slides, editorDocument: editor.current!.getDocument() });
   const save = async () => {
@@ -97,10 +97,16 @@ export function App() {
       editor.current?.addImage(image);
     });
 
+  // A slide has a background picture or a video, so adding one replaces the other.
+  const addBackgroundImage = (file: File) =>
+    run({ doing: 'Uploading…', failed: 'Picture not added' }, async () => {
+      const { src } = await uploadImage(file);
+      changeSlide({ backgroundImage: src, backgroundVideo: undefined });
+    });
   const addVideo = (file: File) =>
     run({ doing: 'Uploading video…', failed: 'Video not added' }, async () => {
       const backgroundVideo = await uploadVideo(file);
-      setSlides((all) => all.map((slide) => (slide.id === openId ? { ...slide, backgroundVideo } : slide)));
+      changeSlide({ backgroundVideo, backgroundImage: undefined });
       // Shows the slide's settings, where the video can be replaced or removed.
       editor.current?.select(null);
     });
@@ -119,7 +125,7 @@ export function App() {
   const openPreview = async () => {
     await editor.current?.finishEditing();
     const slide = editor.current?.exportSlides().find(({ id }) => id === openId);
-    if (slide && project) setPreview({ html: buildSlideDocument(slide, project.canvas, { overVideo: Boolean(videoUrl) }), videoUrl });
+    if (slide && project) setPreview({ html: buildSlideDocument(slide, project.canvas, openedSlide!), videoUrl });
   };
 
   const openSlide = (id: string) => {
@@ -128,7 +134,7 @@ export function App() {
     setOpenId(id);
   };
   const changeSlide = (changes: Partial<Slide>) => {
-    setSlides(slides.map((slide) => (slide.id === openId ? { ...slide, ...changes } : slide)));
+    setSlides((all) => all.map((slide) => (slide.id === openId ? { ...slide, ...changes } : slide)));
     edited();
   };
   const addSlide = () => {
@@ -175,7 +181,7 @@ export function App() {
       <main>
         <div ref={container} />
       </main>
-      <Inspector {...{ state, editor, busy }} slide={project ? openedSlide : undefined} number={openIndex + 1} onSlide={changeSlide} onVideo={addVideo} />
+      <Inspector {...{ state, editor, busy }} slide={project ? openedSlide : undefined} number={openIndex + 1} onSlide={changeSlide} onVideo={addVideo} onBackgroundImage={addBackgroundImage} />
       {preview && project && <Preview {...preview} canvas={project.canvas} onClose={() => setPreview(null)} />}
     </div>
   );

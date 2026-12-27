@@ -46,13 +46,13 @@ export async function publish(dataDir: string, fontsDir: string, project: Projec
       const content = byId.get(slide.id);
       if (!content) throw new InputError(`Slide "${slide.name}" has no content.`);
       const name = `slides/${String(index + 1).padStart(3, '0')}.html`;
-      await add(name, buildSlideDocument(content, project.canvas, { base: '../', overVideo: Boolean(slide.backgroundVideo) }));
+      await add(name, buildSlideDocument(content, project.canvas, slide, '../'));
       slides.push({ id: slide.id, path: name, durationMs: slide.durationMs, backgroundVideo: slide.backgroundVideo });
     }
     for (const name of new Set(project.slides.flatMap((slide) => slide.backgroundVideo ?? []))) {
       files.push({ path: name, sha256: await shareVideo(path.join(dataDir, name), path.join(work, name)) });
     }
-    for (const name of listImages(project.editorDocument)) {
+    for (const name of new Set([...listImages(project.editorDocument), ...project.slides.flatMap((slide) => slide.backgroundImage ?? [])])) {
       const data = await readFile(path.join(dataDir, name)).catch(() => {
         throw new InputError(`The image ${name} is missing.`);
       });

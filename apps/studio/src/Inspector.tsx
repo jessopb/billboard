@@ -6,8 +6,9 @@ import { FONT_FAMILIES } from '@billboard/fonts';
 import type { Slide } from '@billboard/schema';
 import type { EditorState, ElementKind, LayerMove, SelectedElement, SlideEditor, StyleName } from './editor/index.ts';
 import { FileButton } from './FileButton.tsx';
+import { Layers } from './Layers.tsx';
 import { NumberField } from './NumberField.tsx';
-import { VIDEO_TYPES } from './TopBar.tsx';
+import { IMAGE_TYPES, VIDEO_TYPES } from './TopBar.tsx';
 
 const ICONS: Record<ElementKind, ReactNode> = { text: <Type />, image: <Image />, shape: <Shapes /> };
 const MOVES: [LayerMove, string, ReactNode][] = [
@@ -26,45 +27,51 @@ interface Props {
   busy: boolean;
   onSlide(changes: Partial<Slide>): void;
   onVideo(file: File): void;
+  onBackgroundImage(file: File): void;
 }
 
 /** Settings for whatever is being worked on: the selected element, or else the slide. */
-export function Inspector({ state: { selected, layers }, editor, slide, number, busy, onSlide, onVideo }: Props) {
+export function Inspector({ state: { selected, layers }, editor, slide, number, busy, onSlide, onVideo, onBackgroundImage }: Props) {
   return (
     <aside>
-      {selected ? <ElementSettings selected={selected} editor={editor} /> : slide && <SlideSettings key={slide.id} {...{ slide, number, busy, onSlide, onVideo }} />}
+      {selected ? <ElementSettings selected={selected} editor={editor} /> : slide && <SlideSettings key={slide.id} {...{ slide, number, busy, onSlide, onVideo, onBackgroundImage }} />}
       <section aria-label="Layers">
         <h2>Layers</h2>
         {layers.length === 0 && <p>This slide is empty. Add text, a picture or a shape from the top bar.</p>}
-        <ol className="layers">
-          {layers.map((layer) => (
-            <li key={layer.id}>
-              <button className="quiet" aria-pressed={layer.id === selected?.id} onClick={() => editor.current?.select(layer.id)}>{ICONS[layer.kind]}<span>{layer.label}</span></button>
-            </li>
-          ))}
-        </ol>
+        <Layers
+          layers={layers}
+          selectedId={selected?.id}
+          icon={(layer) => ICONS[layer.kind]}
+          onSelect={(id) => editor.current?.select(id)}
+          onPlace={(id, position) => editor.current?.placeLayer(id, position)}
+        />
       </section>
     </aside>
   );
 }
 
-function SlideSettings({ slide, number, busy, onSlide, onVideo }: Pick<Props, 'number' | 'busy' | 'onSlide' | 'onVideo'> & { slide: Slide }) {
+function SlideSettings({ slide, number, busy, onSlide, onVideo, onBackgroundImage }: Omit<Props, 'state' | 'editor' | 'slide'> & { slide: Slide }) {
+  const { backgroundColor = '#ffffff', backgroundImage, backgroundVideo } = slide;
   return (
     <section aria-label="Slide settings">
       <h2>Slide {number}</h2>
-      <NumberField label="Seconds on screen" min={1} value={slide.durationMs / 1000} onCommit={(seconds) => onSlide({ durationMs: seconds * 1000 })} />
-      <h3>Background video</h3>
-      {slide.backgroundVideo ? (
-        <>
-          <div className="group">
-            <FileButton label="Replace background video" inputLabel="New video file" accept={VIDEO_TYPES} disabled={busy} onFile={onVideo}><Video />Replace</FileButton>
-            <button aria-label="Remove video" onClick={() => onSlide({ backgroundVideo: undefined })}><Trash2 />Remove</button>
-          </div>
-          <p>Plays without sound behind everything. A full-size shape or picture will hide it.</p>
-        </>
-      ) : (
-        <p>None. Choose Video in the top bar to add one.</p>
+      <NumberField label="Seconds on screen" min={1} value={slide.durationMs / 1000} onChange={(seconds) => onSlide({ durationMs: seconds * 1000 })} />
+      <h3>Background</h3>
+      {!backgroundVideo && (
+        <label className="colour">Colour<input type="color" value={backgroundColor} onChange={(e) => onSlide({ backgroundColor: e.target.value })} /><code>{backgroundColor}</code></label>
       )}
+      <div className="group">
+        <FileButton label={backgroundImage ? 'Replace background picture' : 'Add background picture'} inputLabel="Background picture file" accept={IMAGE_TYPES} disabled={busy} onFile={onBackgroundImage}>
+          <Image />{backgroundImage ? 'Replace picture' : 'Picture'}
+        </FileButton>
+        <FileButton label={backgroundVideo ? 'Replace background video' : 'Add background video'} inputLabel="Background video file" accept={VIDEO_TYPES} disabled={busy} onFile={onVideo}>
+          <Video />{backgroundVideo ? 'Replace video' : 'Video'}
+        </FileButton>
+        {backgroundImage && <button onClick={() => onSlide({ backgroundImage: undefined })}><Trash2 />Remove picture</button>}
+        {backgroundVideo && <button onClick={() => onSlide({ backgroundVideo: undefined })}><Trash2 />Remove video</button>}
+      </div>
+      {backgroundVideo && <p>Plays without sound behind everything.</p>}
+      {(backgroundImage || backgroundVideo) && <p>A full-size shape or picture on the slide will hide it.</p>}
     </section>
   );
 }
@@ -93,7 +100,7 @@ function ElementSettings({ selected, editor }: { selected: SelectedElement; edit
             </select>
           </label>
           <div className="grid">
-            <NumberField label="Font size" min={1} value={selected.fontSize} onCommit={(n) => set('font-size', `${n}px`)} />
+            <NumberField label="Font size" min={1} value={selected.fontSize} onChange={(n) => set('font-size', `${n}px`)} />
             <div className="group end">
               <button className="icon" aria-label="Bold" title="Bold" aria-pressed={selected.bold} onClick={() => set('font-weight', selected.bold ? '400' : '700')}><Bold /></button>
             </div>
@@ -115,10 +122,10 @@ function ElementSettings({ selected, editor }: { selected: SelectedElement; edit
 
       <h3>Position and size</h3>
       <div className="grid">
-        <NumberField label="X" value={selected.x} onCommit={(n) => set('left', `${n}px`)} />
-        <NumberField label="Y" value={selected.y} onCommit={(n) => set('top', `${n}px`)} />
-        <NumberField label="Width" min={10} value={selected.width} onCommit={(n) => set('width', `${n}px`)} />
-        <NumberField label="Height" min={10} value={selected.height} onCommit={(n) => set('height', `${n}px`)} />
+        <NumberField label="X" value={selected.x} onChange={(n) => set('left', `${n}px`)} />
+        <NumberField label="Y" value={selected.y} onChange={(n) => set('top', `${n}px`)} />
+        <NumberField label="Width" min={10} value={selected.width} onChange={(n) => set('width', `${n}px`)} />
+        <NumberField label="Height" min={10} value={selected.height} onChange={(n) => set('height', `${n}px`)} />
       </div>
 
       <h3>Order</h3>

@@ -34,6 +34,7 @@ Status: **proposed** (not yet used in code), **accepted**, or **superseded**.
 | 26 | A background video belongs to the slide in our own model, and plays behind the slide's frame, not inside it | Locked-down frames can't start videos, and loosening them would weaken security. It also lets the Player pause videos that aren't showing | accepted |
 | 27 | Videos are checked for format but not converted: MP4 with H.264, VP9 or AV1, or WebM, up to 200 MB | Converting would need FFmpeg and a lot of processor time on the NUC | accepted |
 | 28 | Studio's interface is our own: things to add are in the top bar, slides on the left, and settings for the selected element or the slide on the right. Icons come from Lucide, bundled | GrapesJS's own panels are made for web pages. One place per job is easier to learn | accepted |
+| 29 | Background colour and picture belong to the slide in our own model, like the video. A slide has a picture or a video, not both | One place for all backgrounds, checked by the shared schema | accepted |
 
 ### Consequences to watch
 

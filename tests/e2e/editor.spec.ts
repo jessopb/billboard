@@ -121,6 +121,56 @@ test('layers reorder, and undo restores them', async ({ page }) => {
   await expect.poll(() => layers(page)).toEqual(original);
 });
 
+test('layers can be dragged into a new order, undone in one step', async ({ page }) => {
+  await open(page);
+  const original = await layers(page);
+  const layer = (name: string) => button(page, name);
+  await layer('Shape').dragTo(layer('Open daily, 9 to 6'), { targetPosition: { x: 40, y: 3 } });
+  await expect.poll(() => layers(page)).toEqual(['Shape', 'Open daily, 9 to 6', 'Welcome to the store', 'Image']);
+  // It now covers everything on the slide too.
+  expect(await slide(page).locator('.slide-root').evaluate((root) => root.lastElementChild!.id)).toBe('backdrop');
+  await layer('Open daily, 9 to 6').dragTo(layer('Image'), { targetPosition: { x: 40, y: 28 } });
+  await expect.poll(() => layers(page)).toEqual(['Shape', 'Welcome to the store', 'Image', 'Open daily, 9 to 6']);
+  await button(page, 'Undo').click();
+  await button(page, 'Undo').click();
+  await expect.poll(() => layers(page)).toEqual(original);
+});
+
+test('changes show while typing, and undo as one step', async ({ page }) => {
+  await open(page);
+  await button(page, 'Welcome to the store').click();
+  const headline = slide(page).locator('#headline');
+  const fontSize = () => headline.evaluate((el) => getComputedStyle(el).fontSize);
+  const size = page.getByLabel('Font size');
+  await expect(size).toHaveValue('130');
+  await size.selectText();
+  await size.pressSequentially('96', { delay: 60 });
+  // No Enter, and the field keeps focus and its text.
+  await expect.poll(fontSize).toBe('96px');
+  await expect(size).toBeFocused();
+  await expect(size).toHaveValue('96');
+  await page.getByRole('combobox', { name: /^Font/ }).selectOption('Lobster');
+  await expect.poll(() => headline.evaluate((el) => getComputedStyle(el).fontFamily)).toContain('Lobster');
+  await button(page, 'Undo').click();
+  await expect.poll(() => headline.evaluate((el) => getComputedStyle(el).fontFamily)).toContain('Arimo');
+  expect(await fontSize()).toBe('96px');
+  await button(page, 'Undo').click();
+  await expect.poll(fontSize).toBe('130px');
+  await expect(size).toHaveValue('130');
+  await button(page, 'Redo').click();
+  await expect.poll(fontSize).toBe('96px');
+
+  // An unusable value is ignored, and goes back on leaving the field.
+  await size.fill('');
+  await size.blur();
+  await expect(size).toHaveValue('96');
+  // Typing on the slide shows in the layer list before clicking away.
+  await headline.dblclick();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Sale');
+  await expect.poll(() => layers(page)).toContain('Sale');
+});
+
 test('added elements can be placed by number, nudged and deleted', async ({ page }) => {
   await open(page);
   await button(page, 'Add shape').click();

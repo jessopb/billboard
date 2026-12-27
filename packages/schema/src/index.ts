@@ -7,10 +7,16 @@ export const canvasSchema = z.object({
 
 const videoPathSchema = z.string().regex(/^assets\/[\w-]+\.(?:mp4|webm)$/);
 
+const imagePathSchema = z.string().regex(/^assets\/[\w-]+\.(?:png|jpg|gif|webp)$/);
+
 export const slideSchema = z.object({
   id: z.string().min(1),
   name: z.string(),
   durationMs: z.int().positive(),
+  /** White when absent. */
+  backgroundColor: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
+  /** Fills the slide, cropped where its shape differs. */
+  backgroundImage: imagePathSchema.optional(),
   /** Plays muted and looping behind everything on the slide, filling the screen. */
   backgroundVideo: videoPathSchema.optional(),
 });
@@ -34,6 +40,7 @@ export const projectSchema = z.object({
 
 export type CanvasSize = z.infer<typeof canvasSchema>;
 export type Slide = z.infer<typeof slideSchema>;
+export type SlideBackground = Pick<Slide, 'backgroundColor' | 'backgroundImage' | 'backgroundVideo'>;
 export type Project = z.infer<typeof projectSchema>;
 
 /** One slide's playback markup, as produced by the editor. No editor-specific data. */

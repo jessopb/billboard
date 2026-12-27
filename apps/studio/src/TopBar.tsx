@@ -20,6 +20,7 @@ interface Props {
   onPublish(): void;
 }
 
+export const IMAGE_TYPES = 'image/png,image/jpeg,image/gif,image/webp';
 export const VIDEO_TYPES = 'video/mp4,video/webm,.mp4,.webm';
 
 export function TopBar({ title, ready, busy, status, hasVideo, editor, ...on }: Props) {
@@ -32,7 +33,7 @@ export function TopBar({ title, ready, busy, status, hasVideo, editor, ...on }: 
 
       <div className="group" role="group" aria-label="Add">
         {add('Text', <Type />, () => editor.current?.addText())}
-        <FileButton className="quiet" label="Add image" inputLabel="Image file" accept="image/png,image/jpeg,image/gif,image/webp" disabled={!ready || busy} onFile={on.onImage}>
+        <FileButton className="quiet" label="Add image" inputLabel="Image file" accept={IMAGE_TYPES} disabled={!ready || busy} onFile={on.onImage}>
           <Image />Image
         </FileButton>
         {add('Shape', <Shapes />, () => editor.current?.addShape())}
