@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
+import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
 
 // These share the server's one project, so they must not overlap.
@@ -69,10 +70,10 @@ test('upload → edit → publish → loop → offline → publish again', async
   await expect(page.getByRole('status')).toHaveText('Published');
 
   // Both slides come round, and then round again.
-  const showing = player.locator('iframe.showing');
+  const showing = player.locator('.showing iframe');
   const slide = (number: string) => expect(showing).toHaveAttribute('src', new RegExp(`/slides/${number}\\.html$`));
   await slide('001');
-  await expect(player.frameLocator('iframe.showing').getByText('Welcome to the store')).toBeVisible();
+  await expect(player.frameLocator('.showing iframe').getByText('Welcome to the store')).toBeVisible();
   await slide('002');
   expect(await centreColour(player)).toEqual([255, 0, 0]);
   await slide('001');
@@ -112,6 +113,7 @@ test('an exported presentation imports as a new draft', async ({ page }) => {
   await expect(page.getByRole('status')).toHaveText('Published');
   const slideCount = await page.getByRole('navigation', { name: 'Slides' }).getByRole('listitem').count();
   const downloading = page.waitForEvent('download');
+  await button(page, 'File').click();
   await button(page, 'Export published').click();
   const file = await (await downloading).path();
   expect(Object.keys(unzipSync(readFileSync(file)))).toContain('project.json');
@@ -180,6 +182,7 @@ test('a draft that cannot be opened explains itself and can be replaced', async 
   await page.route('**/api/project', (route) => route.fulfill({ json: project }));
   await page.goto('/');
   await expect(page.getByRole('status')).toHaveText(/^Could not open the project/);
+  await button(page, 'File').click();
   await expect(button(page, 'Import…')).toBeEnabled();
   await expect(button(page, 'Save')).toBeDisabled();
 });
@@ -215,4 +218,105 @@ test("the Player's own address cannot manage anything", async ({ request }) => {
   for (const path of ['/api/publish', '/api/import', '/api/assets', '/api/active/../publish', '/api/active%2f..%2fpublish']) {
     expect(await isApi(await request.post(player + path, { data: {} })), path).toBe(false);
   }
+});
+
+test('chosen fonts look the same in Studio and on the Player', async ({ page, browser }) => {
+  // This window size shows the slide at exactly 100% in Studio.
+  await page.setViewportSize({ width: 1920 + 80 + 200 + 280, height: 1080 + 80 + 56 });
+  await page.route('**/api/project', (route) => route.fulfill({ body: readFileSync('fixtures/sample/project.json'), contentType: 'application/json' }));
+  await page.goto('/');
+  const frame = page.frameLocator('main iframe.gjs-frame');
+  await button(page, 'Welcome to the store').click();
+  const widths = new Set<number>();
+  for (const font of ['Arimo', 'Montserrat', 'Oswald', 'Merriweather', 'Lobster']) {
+    await page.getByRole('combobox', { name: /^Font/ }).selectOption(font);
+    // A real, loaded font: not the fallback, and different from the others.
+    await expect.poll(() => frame.locator('body').evaluate((body, name) => [...body.ownerDocument.fonts].some((face) => face.family.includes(name) && face.status === 'loaded'), font)).toBe(true);
+    widths.add(await frame.locator('#headline').evaluate((el) => {
+      const range = el.ownerDocument.createRange();
+      range.selectNodeContents(el);
+      return Math.round(range.getBoundingClientRect().width);
+    }));
+  }
+  expect(widths.size).toBe(5);
+  await button(page, 'Publish').click();
+  await expect(page.getByRole('status')).toHaveText('Published');
+
+  const tv = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  await tv.goto('/player/');
+  await expect(tv.locator('.showing iframe')).toBeVisible();
+  const playing = PNG.sync.read(await tv.screenshot());
+
+  await page.addStyleTag({ content: '.gjs-tools, .gjs-resizer-c, .gjs-cv-canvas__spots { visibility: hidden !important; }' });
+  await frame.locator('body').evaluate((body) => body.querySelectorAll('.gjs-selected, .gjs-hovered').forEach((el) => el.classList.remove('gjs-selected', 'gjs-hovered')));
+  await page.mouse.move(2, 2);
+  const area = (await page.locator('main iframe.gjs-frame').boundingBox())!;
+  const editing = PNG.sync.read(await page.screenshot({ clip: { x: Math.round(area.x), y: Math.round(area.y), width: 1920, height: 1080 } }));
+  expect(pixelmatch(editing.data, playing.data, undefined, 1920, 1080, { threshold: 0, includeAA: true })).toBe(0);
+  await tv.close();
+});
+
+test('a background video plays behind the slide, on screen only, and offline', async ({ page, context }) => {
+  test.setTimeout(45_000);
+  await page.goto('/');
+  // Records a short green video with a moving stripe.
+  const bytes = await page.evaluate(async () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 320, height: 180 });
+    const draw = canvas.getContext('2d')!;
+    let x = 0;
+    const timer = setInterval(() => {
+      draw.fillStyle = '#00ff00';
+      draw.fillRect(0, 0, 320, 180);
+      draw.fillStyle = '#0000ff';
+      draw.fillRect((x += 5) % 320, 0, 10, 20);
+    }, 30);
+    const recorder = new MediaRecorder(canvas.captureStream(30), { mimeType: 'video/webm' });
+    const parts: Blob[] = [];
+    recorder.ondataavailable = (event) => parts.push(event.data);
+    recorder.start();
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    await new Promise((resolve) => ((recorder.onstop = resolve), recorder.stop()));
+    clearInterval(timer);
+    return [...new Uint8Array(await new Blob(parts).arrayBuffer())];
+  });
+  const isGreen = async (on: Page) => {
+    const [red, green, blue] = await centreColour(on);
+    return green! > 200 && red! < 60 && blue! < 60;
+  };
+
+  await button(page, 'Add slide').click();
+  await setSeconds(page, 2);
+  await page.getByLabel('Video file').setInputFiles({ name: 'bad.mp4', mimeType: 'video/mp4', buffer: Buffer.from('nope') });
+  await expect(page.getByRole('status')).toHaveText(/^Video not added: This browser can't play/);
+  await page.getByLabel('Video file').setInputFiles({ name: 'loop.webm', mimeType: 'video/webm', buffer: Buffer.from(bytes) });
+  await expect(button(page, 'Remove video')).toBeVisible();
+  const inEditor = page.frameLocator('main iframe.gjs-frame').locator('video');
+  await expect.poll(() => inEditor.evaluate((video: HTMLVideoElement) => !video.paused && video.readyState >= 2)).toBe(true);
+
+  await button(page, 'Preview').click();
+  await expect.poll(() => isGreen(page)).toBe(true);
+  await button(page, 'Close').click();
+
+  await button(page, 'Publish').click();
+  await expect(page.getByRole('status')).toHaveText('Published');
+  const player = await context.newPage();
+  await player.goto('/player/');
+  await expect(player.locator('.showing video')).toBeAttached({ timeout: 15_000 });
+  await context.setOffline(true);
+  await expect.poll(() => isGreen(player)).toBe(true);
+  const time = () => player.locator('.showing video').evaluate((video: HTMLVideoElement) => video.currentTime);
+  const first = await time();
+  await expect.poll(time).not.toBe(first);
+  // Paused while another slide is on screen, then plays again next time round.
+  await expect(player.locator('.showing video')).toHaveCount(0);
+  expect(await player.locator('.slide video').evaluate((video: HTMLVideoElement) => video.paused)).toBe(true);
+  await expect(player.locator('.showing video')).toBeAttached({ timeout: 15_000 });
+  await expect.poll(() => isGreen(player)).toBe(true);
+  await context.setOffline(false);
+
+  await page.reload();
+  await page.getByRole('navigation', { name: 'Slides' }).getByRole('listitem').last().getByRole('button').click();
+  await expect(inEditor).toBeAttached();
+  await button(page, 'Remove video').click();
+  await expect(inEditor).not.toBeAttached();
 });

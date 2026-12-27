@@ -16,7 +16,7 @@ let good: Files;
 
 async function start() {
   const machine = { dir: await mkdtemp(path.join(tmpdir(), 'billboard-')) } as { app: App; dir: string };
-  machine.app = await buildApp(machine.dir);
+  machine.app = await buildApp({ dataDir: machine.dir, sampleDir: 'fixtures/sample', fontsDir: 'packages/fonts/files' });
   opened.push(machine);
   return machine;
 }
@@ -52,7 +52,7 @@ afterEach(async () => {
 test('exports a complete bundle, or explains that nothing is published', async () => {
   const response = await app.inject('/api/export');
   expect(response.headers['content-disposition']).toBe('attachment; filename="sample-presentation.zip"');
-  expect(Object.keys(good).sort()).toEqual(['assets/sample.png', 'manifest.json', 'project.json', 'slides/001.html']);
+  expect(Object.keys(good).filter((name) => !name.startsWith('fonts/')).sort()).toEqual(['assets/sample.png', 'manifest.json', 'project.json', 'slides/001.html']);
   const empty = await (await start()).app.inject('/api/export');
   expect([empty.statusCode, empty.json().error]).toEqual([400, 'Publish the presentation before exporting it.']);
 });

@@ -1,4 +1,4 @@
-import { copyFile, cp, mkdir, readFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, readFile, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -12,20 +12,31 @@ import { InputError } from './errors.ts';
 import { MB, withUpload, writeAtomic } from './files.ts';
 import { checkImage, MAX_IMAGE_BYTES, storeImage } from './images.ts';
 import { publish, readActive } from './revisions.ts';
+import { checkVideo, MAX_VIDEO_BYTES, storeVideo } from './videos.ts';
 
-const SAMPLE_DIR = path.resolve(import.meta.dirname, '../../../fixtures/sample');
-const MAX_BUNDLE_BYTES = 250 * MB;
+const MAX_BUNDLE_BYTES = 1000 * MB;
 
 const publishSchema = z.object({ project: projectSchema, slides: z.array(slideContentSchema) });
 
+export interface AppOptions {
+  dataDir: string;
+  /** Copied into the data folder on first launch. */
+  sampleDir: string;
+  fontsDir: string;
+  /** Serves the built apps on the same port. Left out in development, where Vite does this. */
+  web?: { studioDir: string; playerDir: string; allowedHosts: string[] };
+}
+
 /** Holds one draft project, as a JSON file. Step 3.1 adds several projects. */
-export async function buildApp(dataDir: string) {
+export async function buildApp({ dataDir, sampleDir, fontsDir, web }: AppOptions) {
   const projectFile = path.join(dataDir, 'project.json');
   await mkdir(path.join(dataDir, 'assets'), { recursive: true });
   await mkdir(path.join(dataDir, 'revisions'), { recursive: true });
+  // Left behind if the power went out during an import.
+  await rm(path.join(dataDir, 'tmp'), { recursive: true, force: true });
   if (!existsSync(projectFile)) {
-    await cp(path.join(SAMPLE_DIR, 'assets'), path.join(dataDir, 'assets'), { recursive: true });
-    await cp(path.join(SAMPLE_DIR, 'project.json'), projectFile);
+    await cp(path.join(sampleDir, 'assets'), path.join(dataDir, 'assets'), { recursive: true });
+    await cp(path.join(sampleDir, 'project.json'), projectFile);
   }
 
   const app = Fastify({ bodyLimit: 10 * MB });
@@ -40,10 +51,38 @@ export async function buildApp(dataDir: string) {
   app.addHook('onSend', async (_request, reply) => void reply.header('x-content-type-options', 'nosniff'));
   app.addContentTypeParser(/^image\//, { parseAs: 'buffer' }, (_request, body, done) => done(null, body));
   // Passed on as a stream, so large files never sit in memory.
-  app.addContentTypeParser('application/zip', (_request, payload, done) => done(null, payload));
+  app.addContentTypeParser(/^(?:video\/|application\/zip$)/, (_request, payload, done) => done(null, payload));
 
-  await app.register(fastifyStatic, { root: path.resolve(dataDir, 'assets'), prefix: '/assets/' });
-  await app.register(fastifyStatic, { root: path.resolve(dataDir, 'revisions'), prefix: '/revisions/', decorateReply: false });
+  if (web) {
+    // There is no login, so refuse other hostnames: a website could otherwise point its own name
+    // at this machine and use the API through the visitor's browser.
+    const hosts = new Set(['localhost', '127.0.0.1', '[::1]', ...web.allowedHosts]);
+    app.addHook('onRequest', async (request, reply) => {
+      if (!hosts.has(request.host.replace(/:\d+$/, ''))) return reply.code(403).send({ error: 'This address is not allowed.' });
+    });
+  }
+
+  let first = true;
+  const serve = async (prefix: string, root: string, options: object = {}) => {
+    await app.register(fastifyStatic, { root: path.resolve(root), prefix, decorateReply: first, ...options });
+    first = false;
+  };
+  // Slides run without an origin of their own, so browsers treat their fonts as cross-origin.
+  const shareFonts = {
+    setHeaders: (reply: { header(name: string, value: string): unknown }, file: string) => {
+      if (file.endsWith('.woff2')) reply.header('access-control-allow-origin', '*');
+    },
+  };
+  await serve('/assets/', path.join(dataDir, 'assets'));
+  await serve('/revisions/', path.join(dataDir, 'revisions'), shareFonts);
+  await serve('/fonts/', fontsDir, shareFonts);
+  if (web) {
+    await serve('/player/', web.playerDir);
+    await serve('/', web.studioDir);
+    app.get('/player', (_request, reply) => reply.redirect('/player/'));
+  }
+
+  app.get('/api/health', async () => ({ ok: true }));
 
   app.get('/api/project', async () => projectSchema.parse(JSON.parse(await readFile(projectFile, 'utf8'))));
 
@@ -58,9 +97,14 @@ export async function buildApp(dataDir: string) {
     return { src: await storeImage(dataDir, request.body, await checkImage(request.body)) };
   });
 
+  app.post('/api/videos', { bodyLimit: MAX_VIDEO_BYTES }, async (request) => {
+    if (!(request.body instanceof Readable)) throw new InputError('Send a video file.');
+    return withUpload(dataDir, request.body, MAX_VIDEO_BYTES, async (file) => ({ src: await storeVideo(dataDir, file, await checkVideo(file)) }));
+  });
+
   app.post('/api/publish', async (request) => {
     const { project, slides } = publishSchema.parse(request.body);
-    return publish(dataDir, project, slides);
+    return publish(dataDir, fontsDir, project, slides);
   });
 
   app.get('/api/export', async (_request, reply) => {

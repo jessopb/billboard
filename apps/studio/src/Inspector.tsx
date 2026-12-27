@@ -1,59 +1,130 @@
-import type { RefObject } from 'react';
-import type { EditorState, LayerMove, SlideEditor, StyleName } from './editor/index.ts';
+import type { ReactNode, RefObject } from 'react';
+import {
+  AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Bold, ChevronLeft, Image, Shapes, Trash2, Type, Video,
+} from 'lucide-react';
+import { FONT_FAMILIES } from '@billboard/fonts';
+import type { Slide } from '@billboard/schema';
+import type { EditorState, ElementKind, LayerMove, SelectedElement, SlideEditor, StyleName } from './editor/index.ts';
+import { FileButton } from './FileButton.tsx';
 import { NumberField } from './NumberField.tsx';
+import { VIDEO_TYPES } from './TopBar.tsx';
 
-const MOVES: [LayerMove, string][] = [['front', 'To front'], ['forward', 'Forward'], ['backward', 'Backward'], ['back', 'To back']];
+const ICONS: Record<ElementKind, ReactNode> = { text: <Type />, image: <Image />, shape: <Shapes /> };
+const MOVES: [LayerMove, string, ReactNode][] = [
+  ['front', 'To front', <ArrowUpToLine />],
+  ['forward', 'Forward', <ArrowUp />],
+  ['backward', 'Backward', <ArrowDown />],
+  ['back', 'To back', <ArrowDownToLine />],
+];
+const ALIGN: [string, ReactNode][] = [['left', <AlignLeft />], ['center', <AlignCenter />], ['right', <AlignRight />]];
 
-export function Inspector({ state, editor }: { state: EditorState; editor: RefObject<SlideEditor | null> }) {
-  const { selected, layers } = state;
-  const set = (name: StyleName, value: string) => editor.current?.setStyle(name, value);
+interface Props {
+  state: EditorState;
+  editor: RefObject<SlideEditor | null>;
+  slide?: Slide;
+  number: number;
+  busy: boolean;
+  onSlide(changes: Partial<Slide>): void;
+  onVideo(file: File): void;
+}
 
+/** Settings for whatever is being worked on: the selected element, or else the slide. */
+export function Inspector({ state: { selected, layers }, editor, slide, number, busy, onSlide, onVideo }: Props) {
   return (
     <aside>
-      {selected ? (
-        <section aria-label="Selected element">
-          <h2>{selected.label}</h2>
-          <div className="grid">
-            <NumberField label="X" value={selected.x} onCommit={(n) => set('left', `${n}px`)} />
-            <NumberField label="Y" value={selected.y} onCommit={(n) => set('top', `${n}px`)} />
-            <NumberField label="Width" min={10} value={selected.width} onCommit={(n) => set('width', `${n}px`)} />
-            <NumberField label="Height" min={10} value={selected.height} onCommit={(n) => set('height', `${n}px`)} />
-          </div>
-          {selected.kind === 'text' && (
-            <>
-              <div className="grid">
-                <NumberField label="Font size" min={1} value={selected.fontSize} onCommit={(n) => set('font-size', `${n}px`)} />
-                <label>Colour<input type="color" value={selected.color || '#111111'} onChange={(e) => set('color', e.target.value)} /></label>
-              </div>
-              <div className="group">
-                <button aria-pressed={selected.bold} onClick={() => set('font-weight', selected.bold ? '400' : '700')}>Bold</button>
-                {['left', 'center', 'right'].map((align) => (
-                  <button key={align} aria-pressed={selected.align === align} onClick={() => set('text-align', align)}>{align}</button>
-                ))}
-              </div>
-            </>
-          )}
-          {selected.kind === 'shape' && (
-            <label>Fill<input type="color" value={selected.background || '#ffffff'} onChange={(e) => set('background-color', e.target.value)} /></label>
-          )}
-          <div className="group">
-            {MOVES.map(([move, label]) => <button key={move} onClick={() => editor.current?.moveLayer(move)}>{label}</button>)}
-          </div>
-          <button onClick={() => editor.current?.remove()}>Delete</button>
-        </section>
-      ) : (
-        <p>Select an element to change it. Double-click text to edit it.</p>
-      )}
+      {selected ? <ElementSettings selected={selected} editor={editor} /> : slide && <SlideSettings key={slide.id} {...{ slide, number, busy, onSlide, onVideo }} />}
       <section aria-label="Layers">
         <h2>Layers</h2>
-        <ol>
+        {layers.length === 0 && <p>This slide is empty. Add text, a picture or a shape from the top bar.</p>}
+        <ol className="layers">
           {layers.map((layer) => (
             <li key={layer.id}>
-              <button aria-pressed={layer.id === selected?.id} onClick={() => editor.current?.select(layer.id)}>{layer.label}</button>
+              <button className="quiet" aria-pressed={layer.id === selected?.id} onClick={() => editor.current?.select(layer.id)}>{ICONS[layer.kind]}<span>{layer.label}</span></button>
             </li>
           ))}
         </ol>
       </section>
     </aside>
+  );
+}
+
+function SlideSettings({ slide, number, busy, onSlide, onVideo }: Pick<Props, 'number' | 'busy' | 'onSlide' | 'onVideo'> & { slide: Slide }) {
+  return (
+    <section aria-label="Slide settings">
+      <h2>Slide {number}</h2>
+      <NumberField label="Seconds on screen" min={1} value={slide.durationMs / 1000} onCommit={(seconds) => onSlide({ durationMs: seconds * 1000 })} />
+      <h3>Background video</h3>
+      {slide.backgroundVideo ? (
+        <>
+          <div className="group">
+            <FileButton label="Replace background video" inputLabel="New video file" accept={VIDEO_TYPES} disabled={busy} onFile={onVideo}><Video />Replace</FileButton>
+            <button aria-label="Remove video" onClick={() => onSlide({ backgroundVideo: undefined })}><Trash2 />Remove</button>
+          </div>
+          <p>Plays without sound behind everything. A full-size shape or picture will hide it.</p>
+        </>
+      ) : (
+        <p>None. Choose Video in the top bar to add one.</p>
+      )}
+    </section>
+  );
+}
+
+function ElementSettings({ selected, editor }: { selected: SelectedElement; editor: RefObject<SlideEditor | null> }) {
+  const set = (name: StyleName, value: string) => editor.current?.setStyle(name, value);
+  const colour = (label: string, name: StyleName, value: string) => (
+    <label className="colour">{label}<input type="color" value={value} onChange={(e) => set(name, e.target.value)} /><code>{value}</code></label>
+  );
+  return (
+    <section aria-label="Selected element">
+      <button className="quiet back" onClick={() => editor.current?.select(null)}><ChevronLeft />Slide settings</button>
+      <div className="heading">
+        {ICONS[selected.kind]}
+        <h2>{selected.label}</h2>
+        <button className="quiet icon" aria-label="Delete" title="Delete (Del)" onClick={() => editor.current?.remove()}><Trash2 /></button>
+      </div>
+
+      {selected.kind === 'text' && (
+        <>
+          <h3>Text</h3>
+          <label>
+            Font
+            <select value={selected.fontFamily} onChange={(e) => set('font-family', e.target.value)}>
+              {FONT_FAMILIES.map((family) => <option key={family}>{family}</option>)}
+            </select>
+          </label>
+          <div className="grid">
+            <NumberField label="Font size" min={1} value={selected.fontSize} onCommit={(n) => set('font-size', `${n}px`)} />
+            <div className="group end">
+              <button className="icon" aria-label="Bold" title="Bold" aria-pressed={selected.bold} onClick={() => set('font-weight', selected.bold ? '400' : '700')}><Bold /></button>
+            </div>
+          </div>
+          <div className="segments" role="group" aria-label="Alignment">
+            {ALIGN.map(([align, icon]) => (
+              <button key={align} aria-label={`Align ${align}`} title={`Align ${align}`} aria-pressed={selected.align === align || (align === 'left' && selected.align === 'start')} onClick={() => set('text-align', align)}>{icon}</button>
+            ))}
+          </div>
+          {colour('Colour', 'color', selected.color || '#111111')}
+        </>
+      )}
+      {selected.kind === 'shape' && (
+        <>
+          <h3>Shape</h3>
+          {colour('Fill', 'background-color', selected.background || '#ffffff')}
+        </>
+      )}
+
+      <h3>Position and size</h3>
+      <div className="grid">
+        <NumberField label="X" value={selected.x} onCommit={(n) => set('left', `${n}px`)} />
+        <NumberField label="Y" value={selected.y} onCommit={(n) => set('top', `${n}px`)} />
+        <NumberField label="Width" min={10} value={selected.width} onCommit={(n) => set('width', `${n}px`)} />
+        <NumberField label="Height" min={10} value={selected.height} onCommit={(n) => set('height', `${n}px`)} />
+      </div>
+
+      <h3>Order</h3>
+      <div className="segments" role="group" aria-label="Order">
+        {MOVES.map(([move, label, icon]) => <button key={move} aria-label={label} title={label} onClick={() => editor.current?.moveLayer(move)}>{icon}</button>)}
+      </div>
+    </section>
   );
 }

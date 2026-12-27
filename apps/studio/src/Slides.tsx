@@ -1,54 +1,92 @@
-import type { ReactNode } from 'react';
-import type { Slide } from '@billboard/schema';
-import { NumberField } from './NumberField.tsx';
+import { useEffect, useMemo, useRef } from 'react';
+import { ChevronDown, ChevronUp, Plus, Trash2, Video } from 'lucide-react';
+import { buildSlideDocument, mountSlide } from '@billboard/renderer';
+import type { CanvasSize, Slide, SlideContent } from '@billboard/schema';
 
 interface Props {
   disabled: boolean;
+  canvas: CanvasSize;
   slides: Slide[];
+  contents: ReadonlyMap<string, SlideContent>;
   openId: string;
   onOpen(id: string): void;
   onAdd(): void;
   onRemove(id: string): void;
   onChange(slides: Slide[]): void;
-  children?: ReactNode;
 }
 
-export function Slides({ disabled, slides, openId, onOpen, onAdd, onRemove, onChange, children }: Props) {
+export function Slides({ disabled, canvas, slides, contents, openId, onOpen, onAdd, onRemove, onChange }: Props) {
+  const list = useRef<HTMLOListElement>(null);
   const index = slides.findIndex((slide) => slide.id === openId);
-  const open = slides[index];
   const move = (by: number) => {
     const moved = [...slides];
     moved.splice(index + by, 0, ...moved.splice(index, 1));
     onChange(moved);
   };
 
+  useEffect(() => {
+    list.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [openId, index]);
+
   return (
     <nav aria-label="Slides">
-      <ol>
+      <div className="heading">
+        <h2>Slides</h2>
+        <button className="quiet icon" aria-label="Move up" title="Move this slide earlier" disabled={disabled || index <= 0} onClick={() => move(-1)}><ChevronUp /></button>
+        <button className="quiet icon" aria-label="Move down" title="Move this slide later" disabled={disabled || index === slides.length - 1} onClick={() => move(1)}><ChevronDown /></button>
+        <button className="quiet icon" aria-label="Delete slide" title="Delete this slide" disabled={disabled || slides.length < 2} onClick={() => onRemove(openId)}><Trash2 /></button>
+      </div>
+      <ol ref={list}>
         {slides.map((slide, i) => (
           <li key={slide.id}>
-            <button aria-pressed={slide.id === openId} onClick={() => onOpen(slide.id)}>{i + 1}. {slide.name}</button>
+            <button
+              className="thumbnail"
+              aria-label={`${i + 1}. ${slide.name}`}
+              aria-current={slide.id === openId ? 'true' : undefined}
+              onClick={() => onOpen(slide.id)}
+            >
+              <span className="number">{i + 1}</span>
+              <Thumbnail canvas={canvas} content={contents.get(slide.id)} video={slide.backgroundVideo} />
+              <span className="badge">{slide.backgroundVideo && <Video aria-label="Has a background video" />}{slide.durationMs / 1000}s</span>
+            </button>
           </li>
         ))}
       </ol>
-      <button disabled={disabled} onClick={onAdd}>Add slide</button>
-      {open && !disabled && (
-        <section aria-label="Open slide">
-          <NumberField
-            key={open.id}
-            label="Seconds on screen"
-            min={1}
-            value={open.durationMs / 1000}
-            onCommit={(seconds) => onChange(slides.map((slide) => (slide === open ? { ...slide, durationMs: seconds * 1000 } : slide)))}
-          />
-          <div className="group">
-            <button disabled={index === 0} onClick={() => move(-1)}>Move up</button>
-            <button disabled={index === slides.length - 1} onClick={() => move(1)}>Move down</button>
-          </div>
-          <button disabled={slides.length === 1} onClick={() => onRemove(open.id)}>Delete slide</button>
-        </section>
-      )}
-      {children}
+      <button className="add" disabled={disabled} onClick={onAdd}><Plus />Add slide</button>
     </nav>
   );
+}
+
+/** The real slide, scaled down. The old picture stays until the new one is ready, so it never flickers. */
+function Thumbnail({ canvas, content, video }: { canvas: CanvasSize; content?: SlideContent; video?: string }) {
+  const box = useRef<HTMLSpanElement>(null);
+  const html = useMemo(() => content && buildSlideDocument(content, canvas, { overVideo: Boolean(video) }), [content?.html, content?.css, canvas, video]);
+
+  useEffect(() => {
+    if (!html || !box.current) return;
+    const holder = box.current;
+    const slide = mountSlide({ srcdoc: html }, canvas, video);
+    // Slightly too large, so rounding never leaves a gap at the edge.
+    const fit = () => slide.fit({ width: holder.clientWidth + 2, height: holder.clientHeight + 2 });
+    fit();
+    const old = [...holder.children];
+    let current = true;
+    slide.element.style.visibility = 'hidden';
+    holder.append(slide.element);
+    void slide.ready.then(() => {
+      if (!current) return;
+      slide.element.style.visibility = '';
+      old.forEach((element) => element.remove());
+    });
+    const resized = new ResizeObserver(fit);
+    resized.observe(holder);
+    return () => {
+      current = false;
+      resized.disconnect();
+      // Finished pictures are removed by their replacement.
+      if (slide.element.style.visibility === 'hidden') slide.element.remove();
+    };
+  }, [html, canvas, video]);
+
+  return <span ref={box} className="picture" style={{ aspectRatio: `${canvas.width} / ${canvas.height}` }} inert />;
 }

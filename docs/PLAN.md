@@ -4,7 +4,7 @@ Milestones match `BILLBOARD_SPEC.md`, which holds the full acceptance criteria. 
 
 The owner asked for the full path early, so 1.2 and the core of M2 and M3 were built ahead of the finishing work.
 
-**Next: M4 on a real NUC.** Before that, two leftovers it depends on: bundled fonts (3.2) and a production build of the local service. 1.4 can fit in wherever it helps.
+**Next: install on the real NUC** with `docs/NUC.md`, and go through the M4 checklist there. 1.4 can fit in wherever it helps.
 
 ## M1. Scaffold and editor
 
@@ -14,6 +14,8 @@ The owner asked for the full path early, so 1.2 and the core of M2 and M3 were b
   - Verified: a fresh copy starts with `npm ci && npm run dev`.
   - Not yet checked: other browsers, and hot reload while editing.
 - [x] **1.2 Image upload.** PNG, JPEG, GIF and WebP up to 25 MB, recognised by content and stored once each.
+- [x] **1.2b Background video.** One per slide, muted and looping, behind everything. Tested through to offline playback with WebM.
+- [x] **1.2c Studio layout.** Everything to add is in the top bar, slide thumbnails on the left, settings on the right. Works in narrow windows.
 - [ ] **1.3 Reset and docs.** `npm run reset` for development data only, `.env.example`, `README.md`, lint, and a browser smoke test. README, `.env.example` and browser tests are done; reset and lint are not.
 - [ ] **1.4 Editing gaps.** A real slide background, multi-selection drag, visible snap lines, renaming slides, and reusing uploaded images.
 
@@ -27,7 +29,7 @@ The owner asked for the full path early, so 1.2 and the core of M2 and M3 were b
 ## M3. Publishing and persistence
 
 - [ ] **3.1 Storage.** SQLite metadata, multiple projects, drafts separate from revisions.
-- [x] **3.2 Publish.** Self-contained, immutable revisions with a manifest and checksums; external references are rejected. Bundled fonts are still to do.
+- [x] **3.2 Publish.** Self-contained, immutable revisions with a manifest and checksums; external references are rejected. Revisions carry the fonts they use.
 - [ ] **3.3 Activate.** Publishing activates a revision atomically, and the Player changes over between slides. Still to do: choose or roll back to an earlier revision, and clean up old ones. Original scope: switch the active revision atomically and keep the previous one; the Player changes over at a slide boundary.
 - [x] **3.4 Export and import.** Exports the published revision as a ZIP. Import checks everything before writing, backs up the current draft, and never changes what is playing. Tested against path traversal, bad checksums, fake images, forged sizes and unknown versions.
 - [ ] **3.5 Offline check.** Edit, publish and play with external networking disabled.
@@ -36,7 +38,17 @@ The owner asked for the full path early, so 1.2 and the core of M2 and M3 were b
 
 ## M4. NUC installation
 
-Production build, systemd service, Chromium kiosk, fallback screen, crash and reboot recovery. Needs a test device and the owner's approval.
+- [x] **4.1 Production build.** Studio, Player and API on one port. The browser tests run against it.
+- [x] **4.2 Release and installer.** Service, kiosk, update, rollback and uninstall scripts. Guide in `docs/NUC.md`.
+  - Verified in an Ubuntu 26.04 container with systemd: install, restart after `kill -9` (about 3 seconds), update, automatic return from a broken update, manual rollback, and Chrome in `cage` showing a published slide on a virtual screen.
+- [ ] **4.3 On the real device.** Not verified yet, because it needs real hardware:
+  - [ ] The Player appears on the TV after a restart, without anyone signing in.
+  - [ ] It comes back after Chrome is killed, and after a power cut.
+  - [ ] It keeps playing, and starts again, with the network cable unplugged.
+  - [ ] The picture fills the TV at its real resolution, and the screen never goes to sleep.
+  - [ ] An H.264 background video plays smoothly, also with several slides.
+  - [ ] Publishing through SSH changes the screen.
+  - [ ] `--replace-desktop` works, if the NUC has Ubuntu Desktop.
 
 **The MVP is complete here.**
 

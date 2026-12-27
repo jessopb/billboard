@@ -1,23 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Project, Slide } from '@billboard/schema';
+import type { Project, Slide, SlideContent } from '@billboard/schema';
 import { buildSlideDocument } from '@billboard/renderer';
-import { exportBundle, importBundle, loadProject, publish, saveProject, uploadImage } from './api.ts';
+import { exportBundle, importBundle, loadProject, publish, saveProject, uploadImage, uploadVideo } from './api.ts';
 import { createSlideEditor, type EditorState, type SlideEditor } from './editor/index.ts';
 import { Inspector } from './Inspector.tsx';
 import { Preview } from './Preview.tsx';
 import { Slides } from './Slides.tsx';
+import { TopBar } from './TopBar.tsx';
 import { useTask } from './useTask.ts';
+
+const DEFAULT_CANVAS = { width: 1920, height: 1080 };
 
 export function App() {
   const [project, setProject] = useState<Project | null>(null);
   const [slides, setSlides] = useState<Slide[]>([]);
   const [openId, setOpenId] = useState('');
   const [state, setState] = useState<EditorState>({ layers: [], selected: null });
-  const { status, setStatus, busy, edited, run } = useTask();
-  const [preview, setPreview] = useState<string | null>(null);
+  const { status, fail, busy, edited, run } = useTask();
+  const [preview, setPreview] = useState<{ html: string; videoUrl?: string } | null>(null);
+  const [contents, setContents] = useState<ReadonlyMap<string, SlideContent>>(new Map());
+  const openIndex = slides.findIndex((slide) => slide.id === openId);
+  const openedSlide = slides[openIndex];
+  const videoUrl = openedSlide?.backgroundVideo;
   const container = useRef<HTMLDivElement>(null);
-  const picker = useRef<HTMLInputElement>(null);
-  const bundlePicker = useRef<HTMLInputElement>(null);
   const editor = useRef<SlideEditor | null>(null);
 
   const show = useCallback((loaded: Project) => {
@@ -29,33 +34,47 @@ export function App() {
   useEffect(() => {
     loadProject().then(
       show,
-      (error: Error) => setStatus(`Could not open the project: ${error.message}`),
+      (error) => fail('Could not open the project', error),
     );
-  }, [show, setStatus]);
+  }, [show, fail]);
 
   useEffect(() => {
     if (!project || !container.current) return;
     let instance: SlideEditor;
+    let drawing = 0;
+    const drawThumbnails = () => {
+      clearTimeout(drawing);
+      drawing = window.setTimeout(() => setContents(new Map(instance.exportSlides().map((slide) => [slide.id, slide]))), 250);
+    };
     try {
       instance = createSlideEditor({
         container: container.current,
         canvas: project.canvas,
         document: project.editorDocument,
-        onState: setState,
-        onEdit: edited,
+        onState: (next) => {
+          setState(next);
+          drawThumbnails();
+        },
+        onEdit: () => {
+          edited();
+          drawThumbnails();
+        },
       });
     } catch (error) {
       // Leaves Import available, so a draft that can't be opened can still be replaced.
-      setStatus(`Could not open the project: ${(error as Error).message}`);
+      fail('Could not open the project', error);
       setProject(null);
       return;
     }
     editor.current = instance;
     return () => {
+      clearTimeout(drawing);
       editor.current = null;
       instance.destroy();
     };
-  }, [project, edited, setStatus]);
+  }, [project, edited, fail]);
+
+  useEffect(() => editor.current?.showVideo(videoUrl), [project, openId, videoUrl]);
 
   const currentProject = (): Project => ({ ...project!, slides, editorDocument: editor.current!.getDocument() });
   const save = async () => {
@@ -78,6 +97,14 @@ export function App() {
       editor.current?.addImage(image);
     });
 
+  const addVideo = (file: File) =>
+    run({ doing: 'Uploading video…', failed: 'Video not added' }, async () => {
+      const backgroundVideo = await uploadVideo(file);
+      setSlides((all) => all.map((slide) => (slide.id === openId ? { ...slide, backgroundVideo } : slide)));
+      // Shows the slide's settings, where the video can be replaced or removed.
+      editor.current?.select(null);
+    });
+
   const exportPublished = () => run({ doing: 'Exporting…', done: 'Exported the published version', failed: 'Not exported' }, exportBundle);
   const importFile = (file: File) => {
     if (!confirm(`Replace the slides in Studio with "${file.name}"?\n\nThe current ones are backed up. The player keeps showing what it has until you publish.`)) return;
@@ -92,12 +119,17 @@ export function App() {
   const openPreview = async () => {
     await editor.current?.finishEditing();
     const slide = editor.current?.exportSlides().find(({ id }) => id === openId);
-    if (slide && project) setPreview(buildSlideDocument(slide, project.canvas));
+    if (slide && project) setPreview({ html: buildSlideDocument(slide, project.canvas, { overVideo: Boolean(videoUrl) }), videoUrl });
   };
 
   const openSlide = (id: string) => {
     editor.current?.openSlide(id);
+    editor.current?.select(null);
     setOpenId(id);
+  };
+  const changeSlide = (changes: Partial<Slide>) => {
+    setSlides(slides.map((slide) => (slide.id === openId ? { ...slide, ...changes } : slide)));
+    edited();
   };
   const addSlide = () => {
     const id = editor.current!.addSlide();
@@ -115,39 +147,23 @@ export function App() {
 
   return (
     <div className="studio">
-      <header>
-        <strong>{project?.title ?? 'Billboard'}</strong>
-        <div className="group">
-          <button onClick={() => editor.current?.addText()}>Add text</button>
-          <button disabled={busy} onClick={() => picker.current?.click()}>Add image</button>
-          <button onClick={() => editor.current?.addShape()}>Add shape</button>
-          <input
-            ref={picker}
-            type="file"
-            hidden
-            aria-label="Image file"
-            accept="image/png,image/jpeg,image/gif,image/webp"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = '';
-              if (file) void addImage(file);
-            }}
-          />
-        </div>
-        <div className="group">
-          <button onClick={() => editor.current?.undo()}>Undo</button>
-          <button onClick={() => editor.current?.redo()}>Redo</button>
-        </div>
-        <span className="status" role="status">{status}</span>
-        <a href="/player/" target="_blank" rel="noreferrer">Open player</a>
-        <button onClick={openPreview}>Preview</button>
-        <button disabled={busy || !project} onClick={save}>Save</button>
-        <button disabled={busy || !project} className="primary" onClick={saveAndPublish}>Publish</button>
-      </header>
+      <TopBar
+        title={project?.title ?? 'Billboard'}
+        ready={Boolean(project)}
+        hasVideo={Boolean(videoUrl)}
+        {...{ busy, status, editor }}
+        onImage={addImage}
+        onVideo={addVideo}
+        onImport={importFile}
+        onExport={exportPublished}
+        onPreview={openPreview}
+        onSave={save}
+        onPublish={saveAndPublish}
+      />
       <Slides
         disabled={!project}
-        slides={slides}
-        openId={openId}
+        canvas={project?.canvas ?? DEFAULT_CANVAS}
+        {...{ slides, contents, openId }}
         onOpen={openSlide}
         onAdd={addSlide}
         onRemove={removeSlide}
@@ -155,27 +171,12 @@ export function App() {
           setSlides(changed);
           edited();
         }}
-      >
-        <section aria-label="File">
-          <button disabled={busy} onClick={() => bundlePicker.current?.click()}>Import…</button>
-          <button disabled={busy || !project} onClick={exportPublished}>Export published</button>
-          <input
-            ref={bundlePicker}
-            type="file"
-            hidden
-            aria-label="Presentation file"
-            accept=".zip,application/zip"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = '';
-              if (file) importFile(file);
-            }}
-          />
-        </section>
-      </Slides>
-      <main ref={container} />
-      <Inspector state={state} editor={editor} />
-      {preview && project && <Preview html={preview} canvas={project.canvas} onClose={() => setPreview(null)} />}
+      />
+      <main>
+        <div ref={container} />
+      </main>
+      <Inspector {...{ state, editor, busy }} slide={project ? openedSlide : undefined} number={openIndex + 1} onSlide={changeSlide} onVideo={addVideo} />
+      {preview && project && <Preview {...preview} canvas={project.canvas} onClose={() => setPreview(null)} />}
     </div>
   );
 }

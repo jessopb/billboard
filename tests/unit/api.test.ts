@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -9,22 +9,38 @@ beforeEach(async () => { dataDir = await mkdtemp(path.join(tmpdir(), 'billboard-
 afterEach(() => rm(dataDir, { recursive: true, force: true }));
 
 test('seeds the sample project and its image on first launch', async () => {
-  const app = await buildApp(dataDir);
+  const app = await buildApp({ dataDir, sampleDir: 'fixtures/sample', fontsDir: 'packages/fonts/files' });
   expect((await app.inject('/api/project')).json().title).toBe('Sample presentation');
   expect((await app.inject('/assets/sample.png')).headers['content-type']).toBe('image/png');
 });
 
 test('a saved project survives a restart', async () => {
-  const first = await buildApp(dataDir);
+  const first = await buildApp({ dataDir, sampleDir: 'fixtures/sample', fontsDir: 'packages/fonts/files' });
   const project = (await first.inject('/api/project')).json();
   await first.inject({ method: 'PUT', url: '/api/project', payload: { ...project, title: 'Changed' } });
   await first.close();
-  const second = await buildApp(dataDir);
+  const second = await buildApp({ dataDir, sampleDir: 'fixtures/sample', fontsDir: 'packages/fonts/files' });
   expect((await second.inject('/api/project')).json()).toEqual({ ...project, title: 'Changed' });
 });
 
 test('rejects an invalid project and keeps the old one', async () => {
-  const app = await buildApp(dataDir);
+  const app = await buildApp({ dataDir, sampleDir: 'fixtures/sample', fontsDir: 'packages/fonts/files' });
   expect((await app.inject({ method: 'PUT', url: '/api/project', payload: { title: 'x' } })).statusCode).toBe(400);
   expect((await app.inject('/api/project')).json().title).toBe('Sample presentation');
+});
+
+test('serves Studio, the Player and the API together, on allowed hostnames only', async () => {
+  const web = { studioDir: 'apps/studio', playerDir: 'apps/player', allowedHosts: ['signs.example'] };
+  const app = await buildApp({ dataDir, sampleDir: 'fixtures/sample', fontsDir: 'packages/fonts/files', web });
+  const get = (url: string, host = 'localhost:3000') => app.inject({ url, headers: { host } });
+  expect((await get('/')).payload).toContain('Billboard Studio');
+  expect((await get('/player/')).payload).toContain('Billboard Player');
+  expect((await get('/player')).headers.location).toBe('/player/');
+  expect((await get('/api/health')).json()).toEqual({ ok: true });
+  expect((await get('/fonts/arimo-latin-wght-normal.woff2')).statusCode).toBe(200);
+  await writeFile(`${dataDir}/secret`, 'x');
+  expect((await get('/assets/../secret')).statusCode).not.toBe(200);
+  expect((await get('/assets/%2e%2e/secret')).statusCode).not.toBe(200);
+  for (const host of ['127.0.0.1:3000', '[::1]:3000', 'signs.example']) expect((await get('/api/project', host)).statusCode, host).toBe(200);
+  for (const host of ['evil.example', 'localhost.evil.example', 'evil.example:3000']) expect((await get('/api/project', host)).statusCode, host).toBe(403);
 });

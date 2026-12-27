@@ -1,7 +1,7 @@
 import grapesjs, { type Component, type ProjectData } from 'grapesjs';
 import 'grapesjs/dist/css/grapes.min.css';
 import './editor.css';
-import { SLIDE_ROOT_CLASS, slideBaseCss } from '@billboard/renderer';
+import { OVER_VIDEO_CSS, SLIDE_ROOT_CLASS, slideBaseCss, styleBackgroundVideo } from '@billboard/renderer';
 import { ELEMENT_TYPES, kindOf, registerElements } from './elements.ts';
 import { fixSnapping } from './snapping.ts';
 import type { EditorOptions, ElementInfo, ElementKind, SelectedElement, SlideEditor } from './index.ts';
@@ -70,6 +70,7 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
       y: Math.round(el.offsetTop),
       width: Math.round(el.offsetWidth),
       height: Math.round(el.offsetHeight),
+      fontFamily: style.fontFamily.split(',')[0]!.replace(/"/g, ''),
       fontSize: Math.round(parseFloat(style.fontSize)),
       bold: Number(style.fontWeight) >= 600,
       align: style.textAlign,
@@ -98,6 +99,28 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
   function prepareRoot(): void {
     root().set({ selectable: false, hoverable: false, highlightable: false, stylable: false, removable: false, copyable: false });
     root().getEl()?.classList.add(SLIDE_ROOT_CLASS);
+    drawVideo();
+  }
+
+  /** Placed beside the slide in the canvas, so it is never part of the editor document. */
+  let videoSrc: string | undefined;
+  function drawVideo(): void {
+    const el = root().getEl();
+    const body = el?.ownerDocument.body;
+    if (!el || !body) return;
+    const shown = body.querySelector<HTMLVideoElement>('video[data-background]');
+    if (shown?.getAttribute('src') === videoSrc) return;
+    shown?.remove();
+    body.querySelector('style[data-background]')?.remove();
+    if (!videoSrc) return;
+    const video = el.ownerDocument.createElement('video');
+    const style = el.ownerDocument.createElement('style');
+    video.dataset.background = style.dataset.background = '';
+    styleBackgroundVideo(video, canvas);
+    video.src = videoSrc;
+    style.textContent = OVER_VIDEO_CSS;
+    body.prepend(video, style);
+    video.play().catch(() => {});
   }
 
   editor.on('component:selected component:deselected component:add component:remove component:styleUpdate component:resize rte:disable undo redo', emitState);
@@ -152,6 +175,22 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
     editor.Keymaps.remove(id);
   }
 
+  editor.Keymaps.add('slide:deselect', 'escape', () => {
+    // Escape may be closing a menu or finishing a text edit instead.
+    if (!editor.getEditing() && !container.ownerDocument.querySelector(':popover-open')) editor.select();
+  });
+  // A click beside the slide.
+  const onClick = (event: MouseEvent) => {
+    if (event.target instanceof Element && event.target.matches('.gjs-cv-canvas, .gjs-cv-canvas__frames, .gjs-frames')) editor.select();
+  };
+  container.addEventListener('click', onClick);
+  // GrapesJS hides the resize handles on any press outside the slide, even though the element stays selected.
+  const { body } = container.ownerDocument;
+  const keepHandles = (event: PointerEvent) => {
+    if (!container.contains(event.target as Node)) event.stopPropagation();
+  };
+  body.addEventListener('pointerdown', keepHandles);
+
   const resizeObserver = new ResizeObserver(() => ready && fit());
   editor.onReady(() => {
     prepareRoot();
@@ -195,9 +234,13 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
     openSlide(id) {
       if (editor.Pages.getSelected()?.getId() !== id) changeSlides(() => editor.Pages.select(id));
     },
+    showVideo(src) {
+      videoSrc = src;
+      drawVideo();
+    },
     removeSlide: (id) => changeSlides(() => editor.Pages.remove(id)),
 
-    select: (id) => void editor.select(find(id)),
+    select: (id) => void editor.select(id === null ? undefined : find(id)),
 
     setStyle(name, value) {
       selectedElement()?.addStyle({ [name]: value });
@@ -226,6 +269,8 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
       ready = false;
       cancelAnimationFrame(scheduled);
       resizeObserver.disconnect();
+      container.removeEventListener('click', onClick);
+      body.removeEventListener('pointerdown', keepHandles);
       editor.destroy();
     },
   };

@@ -5,10 +5,14 @@ export const canvasSchema = z.object({
   height: z.int().positive().max(7680),
 });
 
+const videoPathSchema = z.string().regex(/^assets\/[\w-]+\.(?:mp4|webm)$/);
+
 export const slideSchema = z.object({
   id: z.string().min(1),
   name: z.string(),
   durationMs: z.int().positive(),
+  /** Plays muted and looping behind everything on the slide, filling the screen. */
+  backgroundVideo: videoPathSchema.optional(),
 });
 
 export const projectSchema = z.object({
@@ -43,7 +47,7 @@ export const manifestSchema = z.object({
   title: z.string(),
   publishedAt: z.iso.datetime(),
   canvas: canvasSchema,
-  slides: z.array(z.object({ id: z.string(), path: z.string(), durationMs: z.int().positive() })).min(1),
+  slides: z.array(z.object({ id: z.string(), path: z.string(), durationMs: z.int().positive(), backgroundVideo: videoPathSchema.optional() })).min(1),
   /** Every other file in the revision, with its SHA-256 checksum. */
   files: z.array(z.object({ path: z.string(), sha256: z.string() })),
 });

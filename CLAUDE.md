@@ -18,6 +18,8 @@ The whole path works in development: edit, upload images, publish, loop in the P
 - **GrapesJS stays in `apps/studio/src/editor/`.** Everything else uses the `SlideEditor` interface there. Only `packages/editor-document` may read the saved document's layout, to check it and to find or rename images; it never imports GrapesJS. A unit test enforces this.
 - **New element types or text formatting must also be allowed in `packages/editor-document`**, or publishing and importing will refuse them.
 - **Published revisions are immutable.** Saving a draft never changes what is playing. Publishing creates a new revision; activating one is a separate step.
+- **Slides use only the fonts in `packages/fonts`.** Publishing copies the ones in use into the revision.
+- **The production service listens on this machine only** until there is a login. Don't add an option to change that.
 - **Slide HTML is untrusted.** Render it only in a sandboxed iframe with a restrictive CSP and no scripts. Validate every bundle import (schema, paths, checksums, size limits). Keep Studio's Content Security Policy strict: it is what stops scripts hidden in imported editor data.
 - **Shared types live in `packages/schema`.** Validate at each boundary: API input, bundle import, reading from disk.
 - **Standalone never depends on central.** Auth and accounts must not leak into local mode.

@@ -10,7 +10,7 @@ let dataDir: string;
 let app: Awaited<ReturnType<typeof buildApp>>;
 beforeEach(async () => {
   dataDir = await mkdtemp(path.join(tmpdir(), 'billboard-'));
-  app = await buildApp(dataDir);
+  app = await buildApp({ dataDir, sampleDir: 'fixtures/sample', fontsDir: 'packages/fonts/files' });
 });
 afterEach(async () => {
   await app.close();
@@ -45,7 +45,9 @@ test('a revision holds everything it needs, with correct checksums', async () =>
   const { revisionId } = (await publish(`<img src="${src}">`, src)).json();
   const manifest = await active();
   expect(manifest.revisionId).toBe(revisionId);
-  expect(manifest.files.map((file: { path: string }) => file.path)).toEqual(['slides/001.html', src, 'project.json']);
+  const paths = manifest.files.map((file: { path: string }) => file.path);
+  expect(paths.filter((name: string) => !name.startsWith('fonts/'))).toEqual(['slides/001.html', src, 'project.json']);
+  expect(paths).toContain('fonts/arimo-latin-wght-normal.woff2');
   for (const file of manifest.files) {
     const data = await readFile(path.join(dataDir, 'revisions', revisionId, file.path));
     expect(createHash('sha256').update(data).digest('hex')).toBe(file.sha256);
@@ -100,4 +102,16 @@ test('accepts every supported image type and refuses damaged or huge ones', asyn
     const huge = await sharp({ create: { width, height, channels: 3, background: 'red' } }).png().toBuffer();
     expect((await upload(huge)).json().error).toMatch(/too large/);
   }
+});
+
+test('a revision carries only the fonts it uses', async () => {
+  const project = await projectWith('assets/sample.png');
+  project.editorDocument.data.styles[2].style['font-family'] = 'Lobster';
+  await app.inject({ method: 'POST', url: '/api/publish', payload: { project, slides: [{ id: 'slide-1', html: 'x', css: '' }] } });
+  const { files, revisionId } = await active();
+  const families = files.flatMap(({ path }: { path: string }) => /^fonts\/([a-z]+)/.exec(path)?.[1] ?? []);
+  expect([...new Set(families)].sort()).toEqual(['arimo', 'lobster']);
+  const font = await app.inject(`/revisions/${revisionId}/fonts/lobster-latin-400-normal.woff2`);
+  expect([font.statusCode, font.headers['access-control-allow-origin']]).toEqual([200, '*']);
+  expect((await app.inject(`/revisions/${revisionId}/project.json`)).headers['access-control-allow-origin']).toBeUndefined();
 });

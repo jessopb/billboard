@@ -1,0 +1,30 @@
+[Unit]
+Description=Billboard local service (Studio, Player and API)
+StartLimitIntervalSec=0
+
+[Service]
+User=billboard
+Environment=BILLBOARD_DATA_DIR=/var/lib/billboard
+Environment=BILLBOARD_PORT=3000
+EnvironmentFile=-/etc/billboard/billboard.env
+ExecStart=/opt/billboard/current/node /opt/billboard/current/app/server.js
+Restart=always
+RestartSec=2
+StateDirectory=billboard
+StateDirectoryMode=0750
+
+# The service only needs its own data folder and a local port.
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

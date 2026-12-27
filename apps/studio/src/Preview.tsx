@@ -1,28 +1,30 @@
-import { useEffect, useRef, useState } from 'react';
-import { fitSlide } from '@billboard/renderer';
+import { useEffect, useRef } from 'react';
+import { mountSlide } from '@billboard/renderer';
 import type { CanvasSize } from '@billboard/schema';
 
-/** Shows the exported slide with no editor involved: no scripts and no access to Studio. */
-export function Preview({ html, canvas, onClose }: { html: string; canvas: CanvasSize; onClose(): void }) {
+interface Props { html: string; canvas: CanvasSize; videoUrl?: string; onClose(): void }
+
+/** Shows the exported slide exactly as the Player does, with no editor involved. */
+export function Preview({ html, canvas, videoUrl, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [viewport, setViewport] = useState({ width: innerWidth, height: innerHeight });
 
   useEffect(() => {
-    dialog.current?.showModal();
-    const onResize = () => setViewport({ width: innerWidth, height: innerHeight });
-    addEventListener('resize', onResize);
-    return () => removeEventListener('resize', onResize);
-  }, []);
+    dialog.current!.showModal();
+    const slide = mountSlide({ srcdoc: html }, canvas, videoUrl);
+    const fit = () => slide.fit({ width: innerWidth, height: innerHeight });
+    fit();
+    dialog.current!.prepend(slide.element);
+    slide.start();
+    addEventListener('resize', fit);
+    return () => {
+      removeEventListener('resize', fit);
+      slide.stop();
+      slide.element.remove();
+    };
+  }, [html, canvas, videoUrl]);
 
-  const { scale, x, y } = fitSlide(canvas, viewport);
   return (
     <dialog ref={dialog} className="preview" aria-label="Preview" onClose={onClose}>
-      <iframe
-        title="Slide preview"
-        sandbox=""
-        srcDoc={html}
-        style={{ width: canvas.width, height: canvas.height, transform: `translate(${x}px, ${y}px) scale(${scale})` }}
-      />
       <button onClick={() => dialog.current?.close()}>Close</button>
     </dialog>
   );
