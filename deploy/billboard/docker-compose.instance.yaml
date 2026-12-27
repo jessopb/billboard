@@ -1,0 +1,35 @@
+#! ytt template rendered to docker-compose.override_{DOCKER_CONTEXT}_{INSTANCE}.yaml
+#! Based on d.rymcg.tech's whoami template.
+#@ load("@ytt:data", "data")
+#@ project = data.values.project
+#@ instance = data.values.instance
+#@ traefik_host = data.values.traefik_host
+#@ traefik_entrypoint = data.values.traefik_entrypoint
+#@ ip_sourcerange = data.values.ip_sourcerange
+#@ enabled_middlewares = []
+#@ homepage_labels_enable = data.values.homepage_labels_enable == "true"
+#@ homepage_group = data.values.homepage_group
+#@ homepage_name = data.values.homepage_name
+#@ homepage_icon = data.values.homepage_icon
+#@yaml/text-templated-strings
+services:
+  billboard:
+    #@ service = "billboard"
+    labels:
+      #! The database and the files belong together; stop while volumes are backed up:
+      - "backup-volume.stop-during-backup=true"
+      - "traefik.enable=true"
+      #@ router = "{}-{}-{}".format(project,instance,service)
+      - "traefik.http.routers.(@= router @).rule=Host(`(@= traefik_host @)`)"
+      - "traefik.http.routers.(@= router @).entrypoints=(@= traefik_entrypoint @)"
+      #@ enabled_middlewares.append("{}-ipallowlist".format(router))
+      - "traefik.http.middlewares.(@= router @)-ipallowlist.ipallowlist.sourcerange=(@= ip_sourcerange @)"
+      - "traefik.http.services.(@= router @).loadbalancer.server.port=3000"
+      #@ enabled_middlewares.append("strip-oauth2-cookie@file")
+      - "traefik.http.routers.(@= router @).middlewares=(@= ','.join(enabled_middlewares) @)"
+      #@ if homepage_labels_enable:
+      - "homepage.group=(@= homepage_group @)"
+      - "homepage.name=(@= homepage_name @)"
+      - "homepage.icon=(@= homepage_icon @)"
+      - "homepage.href=https://(@= traefik_host @)"
+      #@ end

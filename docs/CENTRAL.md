@@ -14,6 +14,8 @@ This starts a server and a kiosk side by side and prints their addresses. The da
 
 ## Install
 
+If you use d.rymcg.tech, follow [its own guide](../deploy/billboard/README.md) instead of this section.
+
 You need a Linux server with Docker, a domain name that points to it, and a reverse proxy that provides HTTPS, such as Traefik, Caddy or nginx.
 
 ```bash

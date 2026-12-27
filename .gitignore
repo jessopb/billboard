@@ -1,7 +1,13 @@
 node_modules/
 dist/
 data/
+# Settings and secrets, in any folder. Only the templates are tracked.
 .env
+.env.*
+.env_*
+!.env.example
+!.env-dist
+passwords.json
 test-results/
 playwright-report/
 *.tsbuildinfo
