@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Project, Slide, SlideContent, Template } from '@billboard/schema';
 import { buildSlideDocument } from '@billboard/renderer';
-import { exportBundle, importBundle, loadProject, publish, saveProject, saveTemplate, uploadImage, uploadVideo } from './api.ts';
+import { exportBundle, filesBase, importBundle, loadProject, publish, saveProject, saveTemplate, signOut, uploadImage, uploadVideo } from './api.ts';
 import { createSlideEditor, type EditorState, type SlideEditor } from './editor/index.ts';
 import { Gallery } from './Gallery.tsx';
 import { Inspector } from './Inspector.tsx';
 import { Preview } from './Preview.tsx';
+import { Screens } from './Screens.tsx';
 import { Slides } from './Slides.tsx';
 import { TopBar } from './TopBar.tsx';
 import { Versions } from './Versions.tsx';
@@ -13,7 +14,8 @@ import { useTask } from './useTask.ts';
 
 const DEFAULT_CANVAS = { width: 1920, height: 1080 };
 
-export function App() {
+/** `username` is set on the central service, where Studio also manages screens. */
+export function App({ username }: { username?: string }) {
   const [project, setProject] = useState<Project | null>(null);
   const [slides, setSlides] = useState<Slide[]>([]);
   const [openId, setOpenId] = useState('');
@@ -21,6 +23,7 @@ export function App() {
   const { status, fail, busy, edited, run } = useTask();
   const [preview, setPreview] = useState<{ html: string; videoUrl?: string } | null>(null);
   const [contents, setContents] = useState<ReadonlyMap<string, SlideContent>>(new Map());
+  const [screens, setScreens] = useState(false);
   const [history, setHistory] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const openIndex = slides.findIndex((slide) => slide.id === openId);
@@ -115,6 +118,14 @@ export function App() {
       editor.current?.select(null);
     });
 
+  const leave = async () => {
+    if (status.tone === 'unsaved' && !confirm('Sign out without saving your changes?')) return;
+    await run({ doing: 'Signing out…', failed: 'Not signed out' }, async () => {
+      await signOut();
+      location.reload();
+    });
+  };
+
   const exportPublished = () => run({ doing: 'Exporting…', done: 'Exported the published version', failed: 'Not exported' }, exportBundle);
   const importFile = (file: File) => {
     if (!confirm(`Replace the slides in Studio with "${file.name}"?\n\nThe current ones are backed up. The player keeps showing what it has until you publish.`)) return;
@@ -129,7 +140,7 @@ export function App() {
   const openPreview = async () => {
     await editor.current?.finishEditing();
     const slide = editor.current?.exportSlides().find(({ id }) => id === openId);
-    if (slide && project) setPreview({ html: buildSlideDocument(slide, project.canvas, openedSlide!), videoUrl });
+    if (slide && project) setPreview({ html: buildSlideDocument(slide, project.canvas, openedSlide!, filesBase), videoUrl });
   };
 
   const openSlide = (id: string) => {
@@ -188,6 +199,9 @@ export function App() {
         onVideo={addVideo}
         onImport={importFile}
         onExport={exportPublished}
+        username={username}
+        onScreens={() => setScreens(true)}
+        onSignOut={leave}
         onVersions={() => setHistory(true)}
         onPreview={openPreview}
         onSave={save}
@@ -210,6 +224,7 @@ export function App() {
         <div ref={container} />
       </main>
       <Inspector {...{ state, editor, busy }} slide={project ? openedSlide : undefined} number={openIndex + 1} onSlide={changeSlide} onVideo={addVideo} onBackgroundImage={addBackgroundImage} onReplaceImage={replaceImage} onKeep={keepAsTemplate} />
+      {screens && <Screens onClose={() => setScreens(false)} />}
       {history && <Versions onClose={() => setHistory(false)} />}
       {choosing && project && <Gallery canvas={project.canvas} onChoose={addSlide} onClose={() => setChoosing(false)} />}
       {preview && project && <Preview {...preview} canvas={project.canvas} onClose={() => setPreview(null)} />}

@@ -12,6 +12,7 @@ const app = await buildApp({
   dataDir,
   sampleDir: path.join(here, 'sample'),
   fontsDir: path.join(here, 'fonts'),
+  server: process.env.BILLBOARD_SERVER || undefined,
   web: {
     studioDir: path.join(here, 'studio'),
     playerDir: path.join(here, 'player'),
@@ -19,4 +20,5 @@ const app = await buildApp({
   },
 });
 await listen(app, port);
+app.sync?.start();
 console.log(`Billboard is running at http://localhost:${port} (data in ${dataDir})`);

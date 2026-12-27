@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { buildSlideDocument, mountSlide } from '@billboard/renderer';
+import { filesBase } from './api.ts';
 import type { CanvasSize, SlideBackground, SlideContent } from '@billboard/schema';
 
 interface Props { canvas: CanvasSize; content?: SlideContent; background: SlideBackground }
 
 /** A slide from the editor or a template, scaled down. */
 export function Thumbnail({ canvas, content, background: { backgroundColor, backgroundImage, backgroundVideo } }: Props) {
-  const html = useMemo(() => content && buildSlideDocument(content, canvas, { backgroundColor, backgroundImage, backgroundVideo }),
+  const html = useMemo(() => content && buildSlideDocument(content, canvas, { backgroundColor, backgroundImage, backgroundVideo }, filesBase),
     [content?.html, content?.css, canvas, backgroundColor, backgroundImage, backgroundVideo]);
   return <Picture canvas={canvas} html={html} video={backgroundVideo} />;
 }

@@ -15,6 +15,17 @@ export default defineConfig({
   use: { baseURL: 'http://localhost:3110', screenshot: 'only-on-failure' },
   webServer: [
     { command: 'node dist/server.js', url: 'http://localhost:3110/api/health', env: { BILLBOARD_DATA_DIR: dataDir, BILLBOARD_PORT: '3110' } },
+    // A central service with one account, and a kiosk that follows it.
+    {
+      command: 'echo "demo password" | node dist/central.js add demo && exec node dist/central.js',
+      url: 'http://localhost:3112/api/health',
+      env: { BILLBOARD_DATA_DIR: `${dataDir}-central`, BILLBOARD_PORT: '3112' },
+    },
+    {
+      command: 'node dist/server.js',
+      url: 'http://localhost:3113/api/health',
+      env: { BILLBOARD_DATA_DIR: `${dataDir}-kiosk`, BILLBOARD_PORT: '3113', BILLBOARD_SERVER: 'http://localhost:3112' },
+    },
     // The development setup's separate Player port, to check what it can reach.
     {
       command: 'npm run preview -w @billboard/player -- --outDir ../../dist/player',

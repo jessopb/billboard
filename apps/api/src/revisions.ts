@@ -132,12 +132,14 @@ export async function activate(dataDir: string, id: string): Promise<void> {
   await writeAtomic(path.join(dataDir, 'active.json'), JSON.stringify({ revisionId: id }));
 }
 
-export async function deleteRevision(dataDir: string, id: string): Promise<void> {
+/** `evenIfActive` is for replacing a damaged version with a fresh copy. */
+export async function deleteRevision(dataDir: string, id: string, evenIfActive = false): Promise<void> {
   const folder = path.join(dataDir, 'revisions', z.uuid().parse(id));
-  if (id === (await activeId(dataDir))) throw new InputError("This version is on the screen, so it can't be deleted.");
+  if (!evenIfActive && id === (await activeId(dataDir))) throw new InputError("This version is on the screen, so it can't be deleted.");
   if (!existsSync(folder)) return;
   // Renamed first, so a power cut can't leave half a revision in the list.
   const doomed = path.join(dataDir, 'revisions', `.tmp-${id}`);
+  await rm(doomed, { recursive: true, force: true });
   await rename(folder, doomed);
   await rm(doomed, { recursive: true, force: true });
 }

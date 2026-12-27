@@ -57,15 +57,27 @@ The owner asked for the full path early, so 1.2 and the core of M2 and M3 were b
 
 ## M5. Central API
 
-Authentication, per-user authorization, library, numbered revisions, `dev:sync` simulation, pull mode.
+Guide in `docs/CENTRAL.md`. Tested on one computer; not yet deployed anywhere.
+
+- [x] **5.1 Accounts.** Username and password, added by the server's owner. Every account has its own folder; tests check that accounts can't reach each other.
+- [x] **5.2 Studio on the server.** The same Studio, with a login. Unsaved work survives a session running out.
+- [x] **5.3 Local try-out.** `npm run dev:sync`.
+- [ ] **5.4 Several presentations per account**, with 3.1. Storage limits per account belong here too.
+- [ ] **5.5 Pull mode.** Fetch a published presentation by hand, without following the account.
 
 ## M6. Managed devices
 
-Pairing, revocable credentials, assignment, polling with backoff, verified download, rollback, status reporting.
+- [x] **6.1 Pairing.** The screen shows a code to enter in Studio. Its key can be revoked.
+- [x] **6.2 Following the account.** Checks in every 10 seconds, backing off when the server is away. Downloads, checks everything, then switches; keeps the last three versions.
+- [x] **6.3 Status in Studio.** Online or last seen, up to date, and download errors.
+- [ ] **6.4 Different presentations on different screens.** Needs 5.4.
+- [ ] **6.5 On a real server and a real NUC.**
 
 ## M7. Production packaging
 
-Docker deployment, backup and restore, NUC update and rollback docs, full end-to-end test.
+- [x] **7.1 Container for the central service**, with install, update, backup and restore steps in `docs/CENTRAL.md`. Verified on this computer, including restoring a backup.
+- [ ] **7.2 First real deployment**, behind HTTPS. Needs the owner's go-ahead and a domain.
+- [ ] **7.3 The whole path on real hardware:** edit, publish, download, play offline.
 
 ## Main risks
 

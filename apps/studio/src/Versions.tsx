@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MonitorCheck, MonitorUp, Trash2, X } from 'lucide-react';
 import type { Version } from '@billboard/schema';
-import { deleteVersion, loadVersions, showVersion } from './api.ts';
+import { deleteVersion, filesBase, loadVersions, showVersion } from './api.ts';
 import { Picture } from './Thumbnail.tsx';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -44,7 +44,7 @@ export function Versions({ onClose }: { onClose(): void }) {
           {versions?.map(({ revisionId, publishedAt, title, canvas, slides, active }) => {
             const date = dateFormat.format(new Date(publishedAt));
             const [first] = slides;
-            const base = `/revisions/${revisionId}/`;
+            const base = `${filesBase}revisions/${revisionId}/`;
             return (
               <li key={revisionId} aria-current={active ? 'true' : undefined}>
                 <Picture canvas={canvas} src={base + first!.path} video={first!.backgroundVideo && base + first!.backgroundVideo} />

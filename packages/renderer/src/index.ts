@@ -24,20 +24,20 @@ export function slideBackgroundCss({ backgroundColor, backgroundImage, backgroun
   return `.${SLIDE_ROOT_CLASS} { background: ${image}${backgroundColor ?? '#ffffff'}; }`;
 }
 
-const CSP = "default-src 'none'; img-src 'self' data:; font-src 'self'; style-src 'unsafe-inline'";
+export const SLIDE_CSP = "default-src 'none'; img-src 'self' data:; font-src 'self'; style-src 'unsafe-inline'";
 
 /**
  * Builds a standalone page for one slide. It needs no scripts and no editor runtime.
  * `base` is where `assets/` and `fonts/` live, relative to the page.
  */
-export function buildSlideDocument(slide: SlideContent, canvas: CanvasSize, background: SlideBackground, base?: '../'): string {
+export function buildSlideDocument(slide: SlideContent, canvas: CanvasSize, background: SlideBackground, base?: string): string {
   // Stop slide CSS from closing its own <style> element.
   const css = slide.css.replace(/<\/style/gi, '<\\/style');
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="${CSP}">${base ? `\n<base href="${base}">` : ''}
+<meta http-equiv="Content-Security-Policy" content="${SLIDE_CSP}">${base ? `\n<base href="${base}">` : ''}
 <style>${slideBaseCss(canvas)}${slideBackgroundCss(background)}</style>
 <style>${css}</style>
 </head>

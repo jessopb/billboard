@@ -1,0 +1,93 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Trash2, X } from 'lucide-react';
+import type { Device } from '@billboard/schema';
+import { addDevice, loadDevices, removeDevice } from './api.ts';
+
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+function statusOf({ online, lastSeenAt, current, error }: Device): { text: string; tone: string } {
+  if (!lastSeenAt) return { text: 'Connecting…', tone: 'busy' };
+  if (!online) return { text: `Offline since ${dateFormat.format(new Date(lastSeenAt))}. It keeps playing what it has.`, tone: 'unsaved' };
+  if (error) return { text: `Could not update: ${error}`, tone: 'failed' };
+  return current ? { text: 'Online, up to date', tone: 'done' } : { text: 'Updating…', tone: 'busy' };
+}
+
+/** The kiosks that show what this account publishes. */
+export function Screens({ onClose }: { onClose(): void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [screens, setScreens] = useState<Device[] | null>(null);
+  const [problem, setProblem] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const refresh = () => loadDevices().then(setScreens);
+  const run = async (failed: string, action: () => Promise<unknown>): Promise<boolean> => {
+    setBusy(true);
+    setProblem('');
+    try {
+      await action();
+      await refresh();
+      return true;
+    } catch (error) {
+      setProblem(`${failed}: ${(error as Error).message}`);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  useEffect(() => {
+    dialog.current!.showModal();
+    void run('The screens could not be loaded', refresh);
+    const timer = setInterval(() => refresh().catch(() => {}), 5000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const add = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    if (await run('Not added', () => addDevice(String(values.get('code')), String(values.get('name'))))) form.reset();
+  };
+
+  return (
+    // A click on the dialog itself is a click outside its content.
+    <dialog ref={dialog} className="gallery screens" aria-label="Screens" onClose={onClose} onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()}>
+      <div>
+        <div className="heading">
+          <h2>Screens</h2>
+          <button className="quiet icon" aria-label="Close" onClick={() => dialog.current?.close()}><X /></button>
+        </div>
+        <p>Every screen here shows what you publish, usually within 10 seconds.</p>
+        {screens?.length === 0 && <p>You have no screens yet.</p>}
+        <ul>
+          {screens?.map((screen) => {
+            const { text, tone } = statusOf(screen);
+            return (
+              <li key={screen.id}>
+                <div>
+                  <strong>{screen.name}</strong>
+                  <p className={`status ${tone}`}>{text}</p>
+                </div>
+                <button
+                  className="quiet icon"
+                  disabled={busy}
+                  aria-label={`Remove ${screen.name}`}
+                  title="Remove this screen"
+                  onClick={() => confirm(`Remove "${screen.name}"? It keeps playing what it has, but no longer gets updates.`) && run('Not removed', () => removeDevice(screen.id))}
+                >
+                  <Trash2 />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        {problem && <p role="alert">{problem}</p>}
+        <h3>Add a screen</h3>
+        <form onSubmit={add}>
+          <label>Code shown on the screen<input name="code" placeholder="ABCD-2345" autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={20} required /></label>
+          <label>Name<input name="name" placeholder="Front window" autoComplete="off" maxLength={60} required /></label>
+          <button disabled={busy}>Add screen</button>
+        </form>
+      </div>
+    </dialog>
+  );
+}

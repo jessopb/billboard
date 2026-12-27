@@ -36,13 +36,19 @@ Status: **proposed** (not yet used in code), **accepted**, or **superseded**.
 | 28 | Studio's interface is our own: things to add are in the top bar, slides on the left, and settings for the selected element or the slide on the right. Icons come from Lucide, bundled | GrapesJS's own panels are made for web pages. One place per job is easier to learn | accepted |
 | 29 | Background colour and picture belong to the slide in our own model, like the video. A slide has a picture or a video, not both | One place for all backgrounds, checked by the shared schema | accepted |
 | 30 | A template is a one-slide project, and using one makes a copy with no link back | The existing checks apply as they are, and changing a template can never change a slide or what is playing | accepted |
+| 31 | The central service is the local one plus accounts: each account has a data folder of the same layout | One set of presentation code, and accounts are kept apart by folder | accepted |
+| 32 | Accounts are username and password, created by the server's owner. No sign-up, email or outside login provider | The simplest thing that is safe. Requested by the owner | accepted |
+| 33 | Accounts, sessions and screens are in SQLite, through Node's own `node:sqlite` | No extra native module, unlike `better-sqlite3` in decision 4 | accepted |
+| 34 | The TV shows a code to enter in Studio; the screen makes its own key | Nothing to type on the TV, and no password on it | accepted |
+| 35 | Screens ask every 10 seconds instead of keeping a connection open | Works through any network, and is easy to reason about. Publishing takes up to 10 seconds | accepted |
+| 36 | Signed-in slides load files from an address that contains a key tied to the session | Browsers don't send the login cookie from inside a locked-down slide. Weakening the cookie or the lock-down would be worse | accepted |
 
 ### Consequences to watch
 
 - **#7:** Works well, after fixing three GrapesJS 0.23 behaviours in the editor folder: the first click after a drag was ignored, snapping missed its guide unless zoom was 100%, and the slide size animated on load. The first two fixes rely on GrapesJS internals, so rerun `npm run test:e2e` after upgrading it.
 - **#7:** GrapesJS drags only one element at a time in this mode, so multi-selection is off for now.
 - **Offline:** GrapesJS by default sends telemetry and loads an icon font from a CDN. Both are switched off.
-- **No login:** Studio's address can edit and publish. Add authentication at the API before any network exposure beyond a trusted proxy.
+- **No login on the local service:** its address can edit and publish, so it must stay on the device. Only the central service may be exposed, behind HTTPS.
 - **#8:** A sandboxed iframe has an opaque origin. Images load normally (verified); fonts are sent with a CORS header, for font files only.
 
 ## Open questions
@@ -53,8 +59,8 @@ None of these block milestones 1–3.
 | --- | --- | --- |
 | Local admin access | On the device, or through SSH; authenticated LAN access later | Before any network exposure |
 | NUC OS version and display resolution | Current Ubuntu LTS, 1920×1080 landscape | M4 |
-| Central auth provider, user or organization ownership | Undecided | M5 |
-| Can a managed device be overridden locally? | Yes, explicitly and visibly | M6 |
+| Several people sharing one account's slides | One login per account for now | When needed |
+| Can a managed device be overridden locally? | Not while it follows a server; publishing there is refused with an explanation | Revisit with 6.4 |
 | VPS domain and retention policy | Undecided | M7 |
 | Audio, movable video, scheduled playlists | Not in the MVP | After the MVP |
 

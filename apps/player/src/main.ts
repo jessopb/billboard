@@ -4,6 +4,17 @@ import type { Manifest } from '@billboard/schema';
 const CHECK_EVERY_MS = 3000;
 const message = document.getElementById('message')!;
 
+const pairingNote = document.getElementById('pairing')!;
+interface Pairing { code: string; host: string }
+
+/** Only while the central server doesn't know this screen. It never interrupts the slides. */
+function showPairing(pairing?: Pairing | null): void {
+  if (!pairing) return pairingNote.replaceChildren();
+  const code = document.createElement('b');
+  code.textContent = pairing.code;
+  pairingNote.replaceChildren(`Add this screen at ${pairing.host}, under Screens`, code);
+}
+
 interface Show { manifest: Manifest; slides: MountedSlide[]; release(): void }
 
 let current: Show | null = null;
@@ -12,8 +23,8 @@ let next: Show | null = null;
 const screen = () => ({ width: innerWidth, height: innerHeight });
 
 /** Loads every slide up front and keeps it, so playback never needs the network again. */
-async function load(manifest: Manifest): Promise<Show> {
-  const base = `/revisions/${manifest.revisionId}/`;
+async function load(manifest: Manifest, filesBase: string): Promise<Show> {
+  const base = `${filesBase}revisions/${manifest.revisionId}/`;
   const videos = new Map<string, string>();
   const videoPaths = new Set(manifest.slides.map((slide) => slide.backgroundVideo));
   // Everything except the editable project, which playback doesn't use.
@@ -70,11 +81,12 @@ async function check(): Promise<void> {
   try {
     const response = await fetch('/api/active');
     if (!response.ok) throw new Error(`The local API answered ${response.status}`);
-    const { manifest } = (await response.json()) as { manifest: Manifest | null };
+    const { manifest, pairing, filesBase = '/' } = (await response.json()) as { manifest: Manifest | null; pairing?: Pairing | null; filesBase?: string };
+    showPairing(pairing);
     if (!manifest) {
       if (!current) message.textContent = 'Nothing published yet';
     } else if (manifest.revisionId !== (next ?? current)?.manifest.revisionId) {
-      const show = await load(manifest);
+      const show = await load(manifest, filesBase);
       next?.release();
       next = show;
       if (!current) play(0);

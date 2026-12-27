@@ -13,6 +13,7 @@
     "dev": "concurrently -k -n api,studio,player -c blue,green,magenta \"npm:dev:api\" \"npm:dev:studio\" \"npm:dev:player\"",
     "dev:api": "npm run dev -w @billboard/api",
     "dev:studio": "npm run dev -w @billboard/studio",
+    "dev:sync": "npm run build && node scripts/dev-sync.mjs",
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

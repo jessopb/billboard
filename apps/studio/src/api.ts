@@ -1,8 +1,9 @@
-import { projectSchema, templateSchema, versionSchema, type Project, type SlideContent, type Template } from '@billboard/schema';
+import { deviceSchema, projectSchema, sessionSchema, templateSchema, versionSchema, type Project, type Session, type SlideContent, type Template } from '@billboard/schema';
 
 async function send(url: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(url, init);
   if (response.ok) return response;
+  if (response.status === 401) dispatchEvent(new Event('billboard:signed-out'));
   const body = await response.json().catch(() => null);
   throw new Error(body?.error ?? `The local API answered ${response.status}.`);
 }
@@ -14,6 +15,21 @@ const json = (method: string, body: unknown): RequestInit => ({
   headers: { 'content-type': 'application/json' },
   body: JSON.stringify(body),
 });
+
+/** Where previews load pictures and fonts from. Differs on the central service. */
+export let filesBase = '/';
+
+export async function loadSession(): Promise<Session> {
+  const session = sessionSchema.parse(await request('/api/session'));
+  filesBase = (session.mode === 'central' && session.filesBase) || '/';
+  return session;
+}
+export const signIn = (username: string, password: string) => request('/api/login', json('POST', { username, password }));
+export const signOut = () => request('/api/logout', { method: 'POST' });
+
+export const loadDevices = async () => deviceSchema.array().parse(await request('/api/devices'));
+export const addDevice = (code: string, name: string) => request('/api/devices', json('POST', { code, name }));
+export const removeDevice = (id: string) => request(`/api/devices/${id}`, { method: 'DELETE' });
 
 export const loadProject = async () => projectSchema.parse(await request('/api/project'));
 export const saveProject = (project: Project) => request('/api/project', json('PUT', project));

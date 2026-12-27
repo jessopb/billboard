@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from 'react';
-import { Download, FolderOpen, History, Image, MonitorPlay, Play, Redo2, Save, Shapes, Type, Undo2, Upload, Video } from 'lucide-react';
+import { Download, FolderOpen, History, Image, LogOut, MonitorPlay, Play, Redo2, Save, Shapes, Tv, Type, Undo2, Upload, Video } from 'lucide-react';
 import { FileButton } from './FileButton.tsx';
 import type { SlideEditor } from './editor/index.ts';
 import type { Status } from './useTask.ts';
@@ -16,6 +16,9 @@ interface Props {
   onImport(file: File): void;
   onExport(): void;
   onVersions(): void;
+  username?: string;
+  onScreens(): void;
+  onSignOut(): void;
   onPreview(): void;
   onSave(): void;
   onPublish(): void;
@@ -24,7 +27,7 @@ interface Props {
 export const IMAGE_TYPES = 'image/png,image/jpeg,image/gif,image/webp';
 export const VIDEO_TYPES = 'video/mp4,video/webm,.mp4,.webm';
 
-export function TopBar({ title, ready, busy, status, hasVideo, editor, ...on }: Props) {
+export function TopBar({ title, ready, busy, status, hasVideo, editor, username, ...on }: Props) {
   const add = (label: string, icon: ReactNode, onClick: () => void) => (
     <button className="quiet" disabled={!ready} aria-label={`Add ${label.toLowerCase()}`} onClick={onClick}>{icon}{label}</button>
   );
@@ -58,7 +61,9 @@ export function TopBar({ title, ready, busy, status, hasVideo, editor, ...on }: 
           </FileButton>
           <button className="quiet" disabled={!ready || busy} onClick={on.onExport}><Download />Export published</button>
           <button className="quiet" onClick={on.onVersions}><History />Published versions…</button>
+          {username && <button className="quiet" onClick={on.onSignOut}><LogOut />Sign out {username}</button>}
         </div>
+        {username && <button className="quiet" onClick={on.onScreens}><Tv />Screens</button>}
         <a className="button quiet" href="/player/" target="_blank" rel="noreferrer" title="Open the player in a new tab"><MonitorPlay />Player</a>
         <button className="quiet" disabled={!ready} onClick={on.onPreview}><Play />Preview</button>
       </div>

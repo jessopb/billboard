@@ -1,7 +1,13 @@
 import { defineConfig } from 'vite';
 
-/** Bundles the service into one file. `sharp` has native parts, so the build script copies it. */
+/** Bundles the local and the central service. `sharp` has native parts, so the build script copies it. */
 export default defineConfig({
-  build: { ssr: 'src/server.ts', target: 'node24', outDir: '../../dist', emptyOutDir: false, rolldownOptions: { output: { entryFileNames: 'server.js' } } },
+  build: {
+    ssr: true,
+    target: 'node24',
+    outDir: '../../dist',
+    emptyOutDir: false,
+    rolldownOptions: { input: { server: 'src/server.ts', central: 'src/central.ts' }, output: { entryFileNames: '[name].js', chunkFileNames: 'shared/[name]-[hash].js' } },
+  },
   ssr: { noExternal: true, external: ['sharp'] },
 });

@@ -39,3 +39,7 @@ Press **Publish** in Studio and the Player picks up the change within a few seco
 All optional. Copy `.env.example` to `.env`, edit it, and restart `npm run dev`.
 
 Studio has no login yet. If you put it behind a reverse proxy, restrict who can reach it there.
+
+## Central server
+
+Optional: people sign in on one server and publish to their own kiosks. `npm run dev:sync` tries it out on this computer. See [docs/CENTRAL.md](docs/CENTRAL.md).

@@ -1,0 +1,23 @@
+# The central service. Put a reverse proxy with HTTPS in front of it; see docs/CENTRAL.md.
+name: billboard-central
+services:
+  billboard:
+    build:
+      context: ../..
+      dockerfile: deploy/central/Dockerfile
+    init: true
+    restart: unless-stopped
+    environment:
+      # The address people and screens use, without https://
+      BILLBOARD_ALLOWED_HOSTS: ${BILLBOARD_HOSTNAME:?Set BILLBOARD_HOSTNAME in deploy/central/.env}
+    volumes:
+      - data:/data
+    ports:
+      # Only reachable from this machine, where the reverse proxy runs.
+      - 127.0.0.1:${BILLBOARD_PUBLISH_PORT:-3000}:3000
+    read_only: true
+    tmpfs: /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  data:
