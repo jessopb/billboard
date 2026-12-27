@@ -17,7 +17,8 @@ function contentSecurityPolicy(nonce?: string): Plugin {
     "img-src 'self' data: blob:",
     "media-src 'self' blob:",
     "object-src 'none'",
-    "base-uri 'none'",
+    // Previews on the central service set one, on this same origin.
+    "base-uri 'self'",
     "form-action 'none'",
   ].join('; ');
   return {

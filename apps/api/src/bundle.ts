@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 import { ZipFile } from 'yazl';
@@ -14,6 +15,7 @@ import { checkVideo, MAX_VIDEO_BYTES, storeVideo } from './videos.ts';
 
 /** The only paths a bundle may contain, which also rules out any path outside its own folder. */
 const ALLOWED_PATH = /^(?:manifest\.json|project\.json|slides\/\d{3,}\.html|assets\/[\w-]+\.(?:png|jpg|gif|webp|mp4|webm)|fonts\/[\w-]+\.woff2)$/;
+export const MAX_BUNDLE_BYTES = 1000 * MB;
 const MAX_TEXT_BYTES = 10 * MB;
 
 const isVideo = (name: string) => /\.(?:mp4|webm)$/.test(name);
@@ -58,7 +60,7 @@ async function readManifest(archive: Archive): Promise<Manifest> {
  * Checks a whole bundle without saving anything. The checksums catch damage, not bad intent:
  * whoever made the file also wrote them. The other checks are what make it safe to open.
  */
-async function checkBundle(archive: Archive, scratch: string): Promise<Project> {
+async function checkBundle(archive: Archive, scratch: string): Promise<{ manifest: Manifest; project: Project }> {
   const manifest = await readManifest(archive);
   const listed = new Map(manifest.files.map((file) => [file.path, file.sha256]));
   if (listed.size !== manifest.files.length) throw new InputError('manifest.json lists a file twice.');
@@ -94,9 +96,10 @@ async function checkBundle(archive: Archive, scratch: string): Promise<Project> 
   }
   checkEditorDocument(project);
   const used = [...listImages(project.editorDocument), ...project.slides.flatMap((slide) => [slide.backgroundImage ?? [], slide.backgroundVideo ?? []].flat())];
+  used.push(...manifest.slides.flatMap((slide) => slide.backgroundVideo ?? []));
   const missing = used.find((name) => !listed.has(name));
   if (missing) throw new InputError(`${missing} is missing.`);
-  return project;
+  return { manifest, project };
 }
 
 /** Checks a bundle, stores its images and videos and returns its editable project. */
@@ -104,7 +107,7 @@ export async function importBundle(dataDir: string, file: string): Promise<Proje
   const archive = await openArchive(file, ALLOWED_PATH);
   const scratch = path.join(path.dirname(file), randomUUID());
   try {
-    const project = await checkBundle(archive, scratch);
+    const { project } = await checkBundle(archive, scratch);
     // Files are stored under their checksum, so an import can't replace a different local file
     // that happens to have the same name.
     const stored = new Map<string, string>();
@@ -121,5 +124,29 @@ export async function importBundle(dataDir: string, file: string): Promise<Proje
   } finally {
     archive.close();
     await rm(scratch, { force: true });
+  }
+}
+
+/**
+ * Checks a bundle and stores it as a published revision, exactly as it was published. It is not
+ * shown until it is activated.
+ */
+export async function installBundle(dataDir: string, file: string, revisionId: string): Promise<void> {
+  const archive = await openArchive(file, ALLOWED_PATH);
+  const scratch = path.join(path.dirname(file), randomUUID());
+  const target = path.join(dataDir, 'revisions', revisionId);
+  const work = path.join(dataDir, 'revisions', `.tmp-${revisionId}`);
+  try {
+    const { manifest } = await checkBundle(archive, scratch);
+    if (manifest.revisionId !== revisionId) throw new InputError('The server sent a different version than it announced.');
+    if (existsSync(target)) return;
+    await rm(work, { recursive: true, force: true });
+    for (const folder of ['slides', 'assets', 'fonts']) await mkdir(path.join(work, folder), { recursive: true });
+    for (const name of archive.names) await archive.extract(name, path.join(work, name), isVideo(name) ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES);
+    await rename(work, target);
+  } finally {
+    archive.close();
+    await rm(scratch, { force: true });
+    await rm(work, { recursive: true, force: true });
   }
 }

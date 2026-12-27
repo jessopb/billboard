@@ -17,8 +17,8 @@ export async function sha256File(file: string): Promise<string> {
 }
 
 /** Waits until the data is really on the disk, so a power cut right afterwards can't lose it. */
-export async function writeDurable(file: string, content: string | Buffer): Promise<void> {
-  const handle = await open(file, 'w');
+export async function writeDurable(file: string, content: string | Buffer, mode?: number): Promise<void> {
+  const handle = await open(file, 'w', mode);
   try {
     await handle.writeFile(content);
     await handle.sync();
@@ -28,9 +28,9 @@ export async function writeDurable(file: string, content: string | Buffer): Prom
 }
 
 /** Write then rename, so a crash cannot leave a half-written file. */
-export async function writeAtomic(file: string, content: string | Buffer): Promise<void> {
+export async function writeAtomic(file: string, content: string | Buffer, mode?: number): Promise<void> {
   const temporary = `${file}.${randomUUID()}.tmp`;
-  await writeDurable(temporary, content);
+  await writeDurable(temporary, content, mode);
   await rename(temporary, file);
 }
 

@@ -74,6 +74,44 @@ export const versionSchema = manifestSchema
   .pick({ revisionId: true, title: true, publishedAt: true, canvas: true, slides: true })
   .extend({ active: z.boolean() });
 
+/** Who is using Studio, and on which kind of service. */
+export const sessionSchema = z.discriminatedUnion('mode', [
+  z.object({ mode: z.literal('local'), managedBy: z.string().nullable() }),
+  z.object({
+    mode: z.literal('central'),
+    username: z.string().nullable(),
+    /** Where slides load their files from, as browsers don't send the login along from inside a slide. */
+    filesBase: z.string().regex(/^\/view\/[\w-]+\/$/).nullable(),
+  }),
+]);
+
+/** A screen paired with an account, as listed in Studio. */
+export const deviceSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  online: z.boolean(),
+  lastSeenAt: z.iso.datetime().nullable(),
+  /** Set until a prepared screen first starts: when its setup key stops working. */
+  setupUntil: z.iso.datetime().nullable(),
+  /** Whether it shows the account's active version. */
+  current: z.boolean(),
+  error: z.string().nullable(),
+});
+
+/** `codes` tells whether screens can also be added with a code. */
+export const screensSchema = z.object({ screens: z.array(deviceSchema), codes: z.boolean() });
+export const setupKeySchema = z.object({ setupKey: z.string() });
+
+/** What a screen tells the central service each time it checks in, and the answer. */
+export const checkInSchema = z.object({ revisionId: z.uuid().nullable(), error: z.string().max(300).nullable(), setupKey: z.string().max(100).optional() });
+export const checkInReplySchema = z.discriminatedUnion('paired', [
+  z.object({ paired: z.literal(false), code: z.string().max(20).nullable() }),
+  z.object({ paired: z.literal(true), revisionId: z.uuid().nullable() }),
+]);
+
+export type Session = z.infer<typeof sessionSchema>;
+export type Screens = z.infer<typeof screensSchema>;
+export type Device = z.infer<typeof deviceSchema>;
 export type Version = z.infer<typeof versionSchema>;
 export type Template = z.infer<typeof templateSchema>;
 export type Manifest = z.infer<typeof manifestSchema>;

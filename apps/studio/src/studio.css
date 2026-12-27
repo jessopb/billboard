@@ -124,6 +124,22 @@ aside .back { justify-self: start; height: 26px; margin-left: -8px; padding: 0 8
 .versions .picture { position: relative; display: block; overflow: hidden; border-radius: 4px; background: var(--control); }
 .versions .now { display: flex; align-items: center; gap: 6px; padding-right: 11px; color: var(--accent); font-weight: 600; }
 .versions .now svg { width: 16px; height: 16px; }
+.screens { width: min(560px, 94vw); }
+.gallery.screens ul { grid-template-columns: 1fr; gap: 4px; }
+.screens li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.screens li > div { flex: 1; min-width: 0; }
+.screens .status { text-align: left; }
+.screens form { display: grid; grid-template-columns: 1fr 1fr auto; align-items: end; gap: 10px; }
+.screens form.short { grid-template-columns: 1fr auto; }
+.setup { display: grid; gap: 8px; padding: 12px; border-radius: 8px; background: var(--desk); }
+.setup pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.6 ui-monospace, monospace; user-select: all; }
+.login { width: min(360px, 92vw); padding: 28px; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.login::backdrop { background: rgb(0 0 0 / 0.6); }
+.login form { display: grid; gap: 14px; }
+.login h1 { font-size: 20px; }
+[role='alert'] { color: #ff9d92; }
+.notice { padding: 24px; }
+@media (max-width: 560px) { .screens form { grid-template-columns: 1fr; } }
 @media (max-width: 560px) { .versions li { grid-template-columns: 100px minmax(0, 1fr); } .versions li > :last-child { grid-column: 2; } }
 @media (hover: none) { .gallery .remove { opacity: 1; } }
 
