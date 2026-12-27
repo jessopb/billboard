@@ -29,6 +29,26 @@ test('rejects an invalid project and keeps the old one', async () => {
   expect((await app.inject('/api/project')).json().title).toBe('Sample presentation');
 });
 
+test('a draft Studio could not open again never replaces a good one', async () => {
+  const app = await buildApp({ dataDir, sampleDir: 'fixtures/sample', fontsDir: 'packages/fonts/files' });
+  const good = (await app.inject('/api/project')).json();
+  const save = async (change: (project: any) => void) => {
+    const project = structuredClone(good);
+    change(project);
+    const response = await app.inject({ method: 'PUT', url: '/api/project', payload: project });
+    return [response.statusCode, response.json().error];
+  };
+  expect(await save((project) => (project.editorDocument.engine = 'other'))).toEqual([400, expect.stringMatching(/different editor/)]);
+  expect(await save((project) => (project.editorDocument.data.pages = []))).toEqual([400, expect.stringMatching(/don't match/)]);
+  expect(await save((project) => project.slides.push({ ...project.slides[0], id: 'extra' }))).toEqual([400, expect.stringMatching(/don't match/)]);
+  expect((await app.inject('/api/project')).json()).toEqual(good);
+  // A new slide that nobody has touched yet is fine.
+  expect((await save((project) => {
+    project.slides.push({ ...project.slides[0], id: 'new' });
+    project.editorDocument.data.pages.push({ id: 'new', frames: [{}] });
+  }))[0]).toBe(200);
+});
+
 test('serves Studio, the Player and the API together, on allowed hostnames only', async () => {
   const web = { studioDir: 'apps/studio', playerDir: 'apps/player', allowedHosts: ['signs.example'] };
   const app = await buildApp({ dataDir, sampleDir: 'fixtures/sample', fontsDir: 'packages/fonts/files', web });

@@ -15,6 +15,6 @@ for (const child of children) child.on('exit', stop);
 process.on('SIGINT', stop).on('SIGTERM', stop);
 console.log(`
 Studio on the server:  http://localhost:3200   (demo / demo password)
-The kiosk's screen:    http://localhost:3300/player/
+The kiosk's screen:    http://localhost:3300/player/?screen
 Press Ctrl+C to stop both.
 `);

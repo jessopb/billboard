@@ -43,6 +43,10 @@ Status: **proposed** (not yet used in code), **accepted**, or **superseded**.
 | 35 | Screens ask every 10 seconds instead of keeping a connection open | Works through any network, and is easy to reason about. Publishing takes up to 10 seconds | accepted |
 | 36 | Signed-in slides load files from an address that contains a key tied to the session | Browsers don't send the login cookie from inside a locked-down slide. Weakening the cookie or the lock-down would be worse | accepted |
 | 37 | A kiosk can also be prepared with a one-time setup key, and codes can be turned off | Suits an owner who sets kiosks up before shipping them, and leaves unknown devices nothing to use up | accepted |
+| 38 | A screen's settings file is readable by root only, and the kiosk service drops the setup key from its environment | Other users of the kiosk, and Chrome, never see the key. One settings file stays simpler than a separate one for the key | accepted |
+| 39 | Publishing enforces the limits that installing does, on every service | A version that screens or an import would refuse must never become the active one | accepted |
+| 40 | The Player reports what it shows, and only the kiosk's own (`?screen`) counts | A download is not proof that anything is on the TV | accepted |
+| 41 | Saving a draft uses the same editor check as publishing | Studio can't open a draft that fails it, so saving one would lose the slides | accepted |
 
 ### Consequences to watch
 

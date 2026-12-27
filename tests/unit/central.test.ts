@@ -1,11 +1,14 @@
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { unzipSync } from 'fflate';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { Accounts, Queue, visitorOf } from '../../apps/api/src/accounts.ts';
 import { buildApp } from '../../apps/api/src/app.ts';
+import { exportBundle } from '../../apps/api/src/bundle.ts';
 import { buildCentralApp } from '../../apps/api/src/centralApp.ts';
+import { readActive } from '../../apps/api/src/revisions.ts';
 
 type Central = Awaited<ReturnType<typeof buildCentralApp>>;
 type Kiosk = Awaited<ReturnType<typeof buildApp>>;
@@ -49,7 +52,10 @@ async function startKiosk(name: string, setupKey?: string) {
     const { manifest } = (await app.inject('/api/active')).json();
     return manifest && (await app.inject(`/revisions/${manifest.revisionId}/slides/001.html`)).body.match(/slide-root">(.*?)<\/div>/)?.[1];
   };
-  return { app, dataDir, sync: app.sync!, playing };
+  /** What the Player on the screen would say. */
+  const report = (revisionId: string | null, problem: { revisionId: string; message: string } | null = null) =>
+    app.inject({ method: 'POST', url: '/api/playback', payload: { playing: revisionId, problem } });
+  return { app, dataDir, sync: app.sync!, playing, report };
 }
 
 test('signing in: names ignore capitals, wrong passwords fail, and guessing is slowed down', async () => {
@@ -83,6 +89,33 @@ test('nothing works without signing in, or after signing out or a new password',
   await central.accounts.setPassword('ann', 'another password');
   expect((await second.call('GET', '/api/project')).statusCode).toBe(401);
   await expect(central.accounts.setPassword('ann', 'short')).rejects.toThrow(/10 to 200/);
+});
+
+test('a password changed during a sign-in wins: no session for the old one', async () => {
+  const signedIn = await as('ann');
+  const { filesBase } = (await signedIn.call('GET', '/api/session')).json();
+  // A second connection, as when the owner runs the command next to the service.
+  const other = new DatabaseSync(path.join(dir, 'central/central.db'));
+  await central.createAccount('spare', 'the new password');
+  const pending = central.accounts.signIn('ann', PASSWORD);
+  // The old password has been read by now, and is still being checked.
+  other.exec(`BEGIN IMMEDIATE; UPDATE accounts SET password = (SELECT password FROM accounts WHERE username = 'spare') WHERE username = 'ann';
+    DELETE FROM sessions; COMMIT;`);
+  expect(await pending).toBeNull();
+  expect(other.prepare('SELECT count(*) AS n FROM sessions').get()).toEqual({ n: 0 });
+  expect((await signedIn.call('GET', '/api/project')).statusCode).toBe(401);
+  expect((await central.inject(`${filesBase}assets/sample.png`)).statusCode).toBe(404);
+  expect((await login('ann', 'the new password')).statusCode).toBe(200);
+
+  // Both halves of a reset happen, or neither.
+  other.exec("CREATE TRIGGER stuck BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'stuck'); END");
+  await expect(central.accounts.setPassword('ann', 'yet another one')).rejects.toThrow('stuck');
+  other.exec('DROP TRIGGER stuck');
+  other.close();
+  expect((await login('ann', 'yet another one')).statusCode).toBe(401);
+  expect((await login('ann', 'the new password')).statusCode).toBe(200);
+  await central.accounts.setPassword('ann', 'yet another one');
+  expect((await login('ann', 'yet another one')).statusCode).toBe(200);
 });
 
 test('accounts never see or change each other', async () => {
@@ -130,7 +163,7 @@ test('requests from other websites are refused, and slides opened directly are l
 test('a screen is added with its code, follows its account and can be removed', async () => {
   await central.listen({ port: 0, host: '127.0.0.1' });
   const [ann, bob] = [await as('ann'), await as('bob')];
-  const { app, dataDir, sync, playing } = await startKiosk('kiosk');
+  const { app, dataDir, sync, playing, report } = await startKiosk('kiosk');
   await sync.check();
   const { pairing } = (await app.inject('/api/active')).json();
   expect(pairing.code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
@@ -149,7 +182,11 @@ test('a screen is added with its code, follows its account and can be removed', 
   expect(await playing()).toBe('one');
   expect((await app.inject('/api/active')).json().pairing).toBeNull();
   const [screen] = (await ann.call('GET', '/api/devices')).json().screens;
-  expect(screen).toMatchObject({ name: 'Window', online: true, current: true, error: null });
+  // Downloaded, but nobody has seen it play yet.
+  expect(screen).toMatchObject({ name: 'Window', online: true, current: true, playing: 'nothing', error: null });
+  await report(first);
+  await sync.check();
+  expect((await ann.call('GET', '/api/devices')).json().screens[0]).toMatchObject({ current: true, playing: 'current' });
   expect((await bob.call('GET', '/api/devices')).json().screens).toEqual([]);
 
   // Publishing on the screen itself is refused, as the account decides.
@@ -222,6 +259,70 @@ test('a screen keeps playing when the server is down, damaged or sends nonsense,
   await rm(path.join(dataDir, 'revisions', bad, 'manifest.json'));
   await again.sync.check();
   expect(await again.playing()).toBe('bad');
+});
+
+test('a screen that cannot play what it downloaded says so, and repairs its copy', async () => {
+  await central.listen({ port: 0, host: '127.0.0.1' });
+  const ann = await as('ann');
+  const { setupKey } = (await ann.call('POST', '/api/devices/prepare', { name: 'Counter' })).json();
+  const { sync, playing, report, dataDir } = await startKiosk('kiosk', setupKey);
+  const status = async () => (await ann.call('GET', '/api/devices')).json().screens[0];
+  const id = await ann.publish('good');
+  await sync.check();
+  await report(id);
+  await sync.check();
+  expect(await status()).toMatchObject({ current: true, playing: 'current', error: null });
+
+  // A file goes missing while the manifest stays, and the server can't send a new copy yet.
+  const slide = path.join(dataDir, 'revisions', id, 'slides/001.html');
+  const image = path.join(dataDir, 'revisions', id, 'project.json');
+  await rm(slide);
+  const onServer = path.join(central.accounts.dataDirOf(central.accounts.list()[0]!.id), 'revisions', id, 'slides/001.html');
+  const original = await readFile(onServer);
+  await writeFile(onServer, 'tampered');
+  const problem = { revisionId: id, message: 'The revision is incomplete' };
+  await report(null, problem);
+  await sync.check();
+  expect(await status()).toMatchObject({ current: true, playing: 'nothing', error: expect.stringMatching(/damaged/) });
+  // What is left of the old copy stays until there is a complete new one.
+  expect(await readFile(image, 'utf8')).toContain('Sample presentation');
+
+  await writeFile(onServer, original);
+  await report(null, problem);
+  await sync.check();
+  expect(await playing()).toBe('good');
+  expect(await readdir(path.join(dataDir, 'revisions'))).toEqual([id]);
+  await report(id);
+  await sync.check();
+  expect(await status()).toMatchObject({ playing: 'current', error: null });
+
+  // The files are fine but the Player still fails: they are checked once, not over and over.
+  await report(null, problem);
+  await sync.check();
+  const fetched = vi.spyOn(globalThis, 'fetch');
+  await sync.check();
+  expect(fetched).toHaveBeenCalledTimes(1);
+  expect(await status()).toMatchObject({ playing: 'nothing', error: problem.message });
+
+  // The browser stops: it goes quiet, and the last thing it said no longer counts.
+  await report(id);
+  const now = Date.now();
+  vi.spyOn(Date, 'now').mockReturnValue(now + 20_000);
+  await sync.check();
+  expect(await status()).toMatchObject({ online: true, current: true, playing: 'nothing', error: null });
+});
+
+test('a download is the version that was asked for, even if another is published meanwhile', async () => {
+  const ann = await as('ann');
+  const folder = central.accounts.dataDirOf(central.accounts.list()[0]!.id);
+  const first = await ann.publish('one');
+  const manifest = (await readActive(folder))!;
+  await ann.publish('two');
+  const chunks: Buffer[] = [];
+  for await (const chunk of exportBundle(folder, manifest).stream) chunks.push(chunk as Buffer);
+  const files = unzipSync(Buffer.concat(chunks));
+  expect(JSON.parse(Buffer.from(files['manifest.json']!).toString()).revisionId).toBe(first);
+  expect(Buffer.from(files['slides/001.html']!).toString()).toContain('one');
 });
 
 test('a screen only accepts a secure server address, and makes a new key for a new server', async () => {
@@ -329,7 +430,7 @@ test('screens added before setup keys existed keep working', async () => {
   db.close();
   for (let i = 0; i < 2; i++) {
     const accounts = new Accounts(folder);
-    expect(accounts.devices('a')).toMatchObject([{ id: 'd', name: 'Window', lastSeenAt: 5, setupUntil: null }]);
+    expect(accounts.devices('a')).toMatchObject([{ id: 'd', name: 'Window', lastSeenAt: 5, setupUntil: null, playing: null }]);
     accounts.close();
   }
 });

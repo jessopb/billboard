@@ -19,4 +19,4 @@ exec google-chrome-stable \
   --kiosk --ozone-platform=wayland --user-data-dir="$profile" \
   --no-first-run --no-default-browser-check --noerrdialogs --hide-crash-restore-bubble \
   --disable-features=Translate --password-store=basic --disable-pinch --overscroll-history-navigation=0 \
-  ${BILLBOARD_CHROME_FLAGS:-} "$url/player/"
+  ${BILLBOARD_CHROME_FLAGS:-} "$url/player/?screen"

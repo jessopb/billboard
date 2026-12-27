@@ -1,10 +1,8 @@
 import type { Readable } from 'node:stream';
 import { openPromise, type Entry } from 'yauzl';
 import { InputError } from './errors.ts';
-import { MB, saveStream } from './files.ts';
-
-const MAX_FILES = 2000;
-const MAX_UNPACKED = 1000 * MB;
+import { saveStream } from './files.ts';
+import type { BundleLimits } from './limits.ts';
 
 const unreadable = () => new InputError('That is not a readable ZIP file.');
 
@@ -18,7 +16,7 @@ export interface Archive {
 }
 
 /** Opens a ZIP on disk and checks its file list. Contents are only unpacked by `read`. */
-export async function openArchive(file: string, allowed: RegExp): Promise<Archive> {
+export async function openArchive(file: string, allowed: RegExp, limits: BundleLimits): Promise<Archive> {
   const zip = await openPromise(file, { lazyEntries: true, autoClose: false }).catch(() => {
     throw unreadable();
   });
@@ -32,7 +30,7 @@ export async function openArchive(file: string, allowed: RegExp): Promise<Archiv
       if (entries.has(name)) throw new InputError(`The file contains ${name} twice.`);
       entries.set(name, entry);
       total += entry.uncompressedSize;
-      if (entries.size > MAX_FILES || total > MAX_UNPACKED) throw new InputError('The presentation is too large to import.');
+      if (entries.size > limits.files || total > limits.bytes) throw new InputError('The presentation is too large to import.');
     }
   } catch (error) {
     zip.close();

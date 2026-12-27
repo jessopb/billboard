@@ -69,7 +69,7 @@ Guide in `docs/CENTRAL.md`. Tested on one computer; not yet deployed anywhere.
 
 - [x] **6.1 Pairing.** The screen shows a code to enter in Studio, or is prepared with a one-time setup key. Its key can be revoked.
 - [x] **6.2 Following the account.** Checks in every 10 seconds, backing off when the server is away. Downloads, checks everything, then switches; keeps the last three versions.
-- [x] **6.3 Status in Studio.** Online or last seen, up to date, and download errors.
+- [x] **6.3 Status in Studio.** Online or last seen, what the Player confirms it is showing, and errors. A damaged copy is replaced by itself.
 - [ ] **6.4 Different presentations on different screens.** Needs 5.4.
 - [ ] **6.5 On a real server and a real NUC.**
 

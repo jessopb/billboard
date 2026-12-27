@@ -5,7 +5,7 @@ const KIOSK = 'http://localhost:3113';
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
 test('sign in, add a kiosk, publish to it, and survive being signed out', async ({ page, context }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   await page.goto(CENTRAL);
   await page.getByLabel('Username').fill('demo');
   await page.getByLabel('Password').fill('not the password');
@@ -16,7 +16,7 @@ test('sign in, add a kiosk, publish to it, and survive being signed out', async 
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   const kiosk = await (await context.browser()!.newContext()).newPage();
-  await kiosk.goto(`${KIOSK}/player/`);
+  await kiosk.goto(`${KIOSK}/player/?screen`);
   const note = kiosk.locator('#pairing');
   await expect(note).toContainText('Add this screen at localhost:3112', { timeout: 15_000 });
   const code = await note.locator('b').textContent();
@@ -49,7 +49,13 @@ test('sign in, add a kiosk, publish to it, and survive being signed out', async 
   await own.close();
 
   await button(page, 'Screens').click();
-  await expect(screens.getByRole('listitem')).toContainText('Online, up to date', { timeout: 15_000 });
+  await expect(screens.getByRole('listitem')).toContainText('Online, up to date', { timeout: 25_000 });
+  // The Player starts again and can't load a slide, so the account hears about it until it works.
+  await kiosk.route('**/slides/*.html', (route) => route.abort());
+  await kiosk.reload();
+  await expect(screens.getByRole('listitem')).toContainText('Could not show it', { timeout: 25_000 });
+  await kiosk.unroute('**/slides/*.html');
+  await expect(screens.getByRole('listitem')).toContainText('Online, up to date', { timeout: 25_000 });
   await screens.getByRole('form', { name: 'Prepare a kiosk' }).getByLabel('Name').fill('Counter');
   await button(page, 'Get setup key').click();
   await expect(screens.getByRole('group', { name: 'Setup key for Counter' })).toContainText(/BILLBOARD_SERVER=http:\/\/localhost:3112\s+BILLBOARD_SETUP_KEY=[\w-]{32}/);

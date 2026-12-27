@@ -2,14 +2,17 @@ import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { checkInReplySchema } from '@billboard/schema';
+import { checkInReplySchema, type Playback } from '@billboard/schema';
 import { z } from 'zod';
-import { installBundle, MAX_BUNDLE_BYTES } from './bundle.ts';
+import { installBundle } from './bundle.ts';
 import { withUpload, writeAtomic } from './files.ts';
+import { BUNDLE_LIMITS } from './limits.ts';
 import { activate, deleteRevision, readActive } from './revisions.ts';
 
 const CHECK_EVERY_MS = 10_000;
 const MAX_WAIT_MS = 5 * 60_000;
+/** The Player reports every 3 seconds; this allows for a few missed ones. */
+const PLAYER_SILENT_MS = 15_000;
 /** The one on screen and the two before it. */
 const KEEP_DOWNLOADS = 3;
 
@@ -35,6 +38,9 @@ export class ScreenSync {
   #state: z.infer<typeof stateSchema>;
   #error: string | null = null;
   #failures = 0;
+  #player: (Playback & { at: number }) | null = null;
+  /** The version whose files were checked after the Player had trouble with it, so that happens once. */
+  #checked: string | null = null;
   #timer: NodeJS.Timeout | undefined;
   #stopping = new AbortController();
 
@@ -62,6 +68,16 @@ export class ScreenSync {
     return this.#state.paired;
   }
 
+  playerReported(playback: Playback): void {
+    this.#player = { ...playback, at: Date.now() };
+    if (!playback.problem) this.#checked = null;
+  }
+
+  /** What the Player last said, or null when it has gone quiet. */
+  get #playback(): Playback | null {
+    return this.#player && Date.now() - this.#player.at < PLAYER_SILENT_MS ? this.#player : null;
+  }
+
   start(): void {
     const loop = async () => {
       await this.check();
@@ -80,9 +96,12 @@ export class ScreenSync {
   async check(): Promise<void> {
     try {
       const wanted = await this.#checkIn();
-      if (wanted && wanted !== (await this.#showing())) {
+      // The Player may find that a version has gone missing or bad on this screen's disk.
+      const repair = this.#playback?.problem?.revisionId === wanted && this.#checked !== wanted;
+      if (wanted && (repair || wanted !== (await this.#localRevisionId()))) {
         try {
           await this.#show(wanted);
+          if (repair) this.#checked = wanted;
           this.#error = null;
         } catch (error) {
           this.#error = (error as Error).message.slice(0, 300);
@@ -100,7 +119,8 @@ export class ScreenSync {
     }
   }
 
-  async #showing(): Promise<string | null> {
+  /** The version this screen has selected on its disk, which is not proof that it is playing. */
+  async #localRevisionId(): Promise<string | null> {
     // A damaged local version must not stop a good one from arriving.
     return readActive(this.#dataDir).then((manifest) => manifest?.revisionId ?? null, () => null);
   }
@@ -118,7 +138,9 @@ export class ScreenSync {
 
   /** Returns the version this screen should show, if any. */
   async #checkIn(): Promise<string | null> {
-    const body = JSON.stringify({ revisionId: await this.#showing(), error: this.#error, setupKey: this.#state.paired ? undefined : this.#setupKey });
+    const { playing = null, problem = null } = this.#playback ?? {};
+    const error = this.#error ?? problem?.message ?? null;
+    const body = JSON.stringify({ revisionId: await this.#localRevisionId(), playing, error, setupKey: this.#state.paired ? undefined : this.#setupKey });
     const response = await this.#request('/api/device/check-in', 20_000, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
     const reply = checkInReplySchema.parse(await response.json());
     this.unlinked = reply.paired ? null : { code: reply.code };
@@ -131,10 +153,9 @@ export class ScreenSync {
       // Already here after going back to an earlier version.
       await activate(this.#dataDir, revisionId);
     } catch {
-      await deleteRevision(this.#dataDir, revisionId, true);
       const response = await this.#request(`/api/device/revisions/${revisionId}`, 30 * 60_000);
       const body = Readable.fromWeb(response.body! as import('node:stream/web').ReadableStream);
-      await withUpload(this.#dataDir, body, MAX_BUNDLE_BYTES, (file) => installBundle(this.#dataDir, file, revisionId));
+      await withUpload(this.#dataDir, body, BUNDLE_LIMITS.bytes, (file) => installBundle(this.#dataDir, file, revisionId));
       await activate(this.#dataDir, revisionId);
     }
     const downloaded = [...this.#state.downloaded.filter((id) => id !== revisionId), revisionId];

@@ -5,7 +5,7 @@ export interface Status { text: string; tone: '' | 'busy' | 'unsaved' | 'done' |
 /** Without a `done` message, the task itself counts as an edit. */
 interface Messages { doing: string; done?: string; failed: string }
 
-/** Runs one task at a time, shows how it went and keeps track of unsaved edits. */
+/** Shows how a task went and keeps track of unsaved edits. Doesn't stop two from overlapping: controls that start one are disabled while `busy`. */
 export function useTask() {
   const [status, setStatus] = useState<Status>({ text: '', tone: '' });
   const [busy, setBusy] = useState(false);
