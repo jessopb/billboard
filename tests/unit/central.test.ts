@@ -2,6 +2,8 @@ import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { DatabaseSync } from 'node:sqlite';
+import { Accounts, Queue, visitorOf } from '../../apps/api/src/accounts.ts';
 import { buildApp } from '../../apps/api/src/app.ts';
 import { buildCentralApp } from '../../apps/api/src/centralApp.ts';
 
@@ -39,9 +41,9 @@ async function as(username: string) {
     },
   };
 }
-async function startKiosk(name: string) {
+async function startKiosk(name: string, setupKey?: string) {
   const dataDir = path.join(dir, name);
-  const app = await buildApp({ ...shared, dataDir, server: `http://127.0.0.1:${(central.server.address() as { port: number }).port}` });
+  const app = await buildApp({ ...shared, dataDir, server: `http://127.0.0.1:${(central.server.address() as { port: number }).port}`, setupKey });
   kiosks.push(app);
   const playing = async () => {
     const { manifest } = (await app.inject('/api/active')).json();
@@ -69,7 +71,7 @@ test('nothing works without signing in, or after signing out or a new password',
   const routes = [
     ['GET', '/api/project'], ['PUT', '/api/project'], ['POST', '/api/assets'], ['POST', '/api/videos'], ['GET', '/api/templates'], ['POST', '/api/templates'],
     ['POST', '/api/publish'], ['GET', '/api/export'], ['POST', '/api/import'], ['GET', '/api/revisions'], ['PUT', '/api/active'], ['GET', '/api/active'],
-    ['GET', '/api/devices'], ['POST', '/api/devices'], ['GET', '/assets/sample.png'], ['GET', '/revisions/00000000-0000-4000-8000-000000000000/manifest.json'],
+    ['GET', '/api/devices'], ['POST', '/api/devices'], ['POST', '/api/devices/prepare'], ['GET', '/assets/sample.png'], ['GET', '/revisions/00000000-0000-4000-8000-000000000000/manifest.json'],
     ['GET', '/api/device/revisions/00000000-0000-4000-8000-000000000000'],
   ] as const;
   for (const [method, url] of routes) expect([url, (await central.inject({ method, url, ...(method === 'GET' ? {} : { payload: project }) })).statusCode]).toEqual([url, 401]);
@@ -134,7 +136,7 @@ test('a screen is added with its code, follows its account and can be removed', 
   expect(pairing.code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
   expect((await stat(path.join(dataDir, 'device.json'))).mode & 0o777).toBe(0o600);
   await sync.check();
-  expect(sync.code).toBe(pairing.code);
+  expect(sync.unlinked?.code).toBe(pairing.code);
 
   expect((await ann.call('POST', '/api/devices', { code: 'AAAA-AAAA', name: 'x' })).statusCode).toBe(400);
   expect((await ann.call('POST', '/api/devices', { code: pairing.code.toLowerCase().replace('-', ' '), name: 'Window' })).statusCode).toBe(200);
@@ -146,9 +148,9 @@ test('a screen is added with its code, follows its account and can be removed', 
   await sync.check();
   expect(await playing()).toBe('one');
   expect((await app.inject('/api/active')).json().pairing).toBeNull();
-  const [screen] = (await ann.call('GET', '/api/devices')).json();
+  const [screen] = (await ann.call('GET', '/api/devices')).json().screens;
   expect(screen).toMatchObject({ name: 'Window', online: true, current: true, error: null });
-  expect((await bob.call('GET', '/api/devices')).json()).toEqual([]);
+  expect((await bob.call('GET', '/api/devices')).json().screens).toEqual([]);
 
   // Publishing on the screen itself is refused, as the account decides.
   const project = (await app.inject('/api/project')).json();
@@ -170,12 +172,12 @@ test('a screen is added with its code, follows its account and can be removed', 
   expect(await readdir(path.join(dataDir, 'tmp'))).toEqual([]);
 
   await bob.call('DELETE', `/api/devices/${screen.id}`);
-  expect((await ann.call('GET', '/api/devices')).json()).toHaveLength(1);
+  expect((await ann.call('GET', '/api/devices')).json().screens).toHaveLength(1);
   await ann.call('DELETE', `/api/devices/${screen.id}`);
   await ann.publish('six');
   await sync.check();
   expect(await playing()).toBe('five');
-  expect(sync.code).not.toBeNull();
+  expect(sync.unlinked?.code).toBeTruthy();
 });
 
 test('a screen keeps playing when the server is down, damaged or sends nonsense, then recovers', async () => {
@@ -183,7 +185,7 @@ test('a screen keeps playing when the server is down, damaged or sends nonsense,
   const ann = await as('ann');
   const { sync, playing, dataDir, app } = await startKiosk('kiosk');
   await sync.check();
-  await ann.call('POST', '/api/devices', { code: sync.code!, name: 'Window' });
+  await ann.call('POST', '/api/devices', { code: sync.unlinked!.code, name: 'Window' });
   await ann.publish('good');
   await sync.check();
 
@@ -195,7 +197,7 @@ test('a screen keeps playing when the server is down, damaged or sends nonsense,
   await writeFile(file, 'tampered');
   await sync.check();
   expect(await playing()).toBe('good');
-  expect((await ann.call('GET', '/api/devices')).json()[0]).toMatchObject({ current: false, error: expect.stringMatching(/damaged/) });
+  expect((await ann.call('GET', '/api/devices')).json().screens[0]).toMatchObject({ current: false, error: expect.stringMatching(/damaged/) });
   expect(await readdir(path.join(dataDir, 'revisions'))).toHaveLength(1);
 
   const fetched = vi.spyOn(globalThis, 'fetch');
@@ -209,7 +211,7 @@ test('a screen keeps playing when the server is down, damaged or sends nonsense,
   await writeFile(file, original);
   await sync.check();
   expect(await playing()).toBe('bad');
-  expect((await ann.call('GET', '/api/devices')).json()[0]).toMatchObject({ current: true, error: null });
+  expect((await ann.call('GET', '/api/devices')).json().screens[0]).toMatchObject({ current: true, error: null });
 
   // Restarted without a server, it still knows it is managed and plays on.
   await app.close();
@@ -232,4 +234,102 @@ test('a screen only accepts a secure server address, and makes a new key for a n
   const first = await key('https://a.example.com');
   expect(await key('https://a.example.com/')).toBe(first);
   expect(await key('https://b.example.com')).not.toBe(first);
+});
+
+const checkIn = (server: Central, token: string, remoteAddress: string, setupKey?: string) =>
+  server.inject({ method: 'POST', url: '/api/device/check-in', remoteAddress, headers: { authorization: `Bearer ${token.padEnd(43, 'x')}` }, payload: { revisionId: null, error: null, setupKey } });
+
+test('a prepared kiosk links itself to the account that prepared it, once', async () => {
+  await central.listen({ port: 0, host: '127.0.0.1' });
+  const [ann, bob] = [await as('ann'), await as('bob')];
+  await ann.publish('for ann');
+  const { setupKey } = (await ann.call('POST', '/api/devices/prepare', { name: 'Counter' })).json();
+  expect((await ann.call('GET', '/api/devices')).json().screens).toMatchObject([{ name: 'Counter', online: false, lastSeenAt: null, setupUntil: expect.any(String) }]);
+
+  const { sync, playing } = await startKiosk('kiosk', setupKey);
+  await sync.check();
+  expect(sync.unlinked).toBeNull();
+  expect(await playing()).toBe('for ann');
+  expect((await ann.call('GET', '/api/devices')).json().screens).toMatchObject([{ name: 'Counter', online: true, current: true, setupUntil: null }]);
+  expect((await bob.call('GET', '/api/devices')).json().screens).toEqual([]);
+
+  // A copy of the key is worth nothing, even after the screen is removed.
+  expect((await checkIn(central, 'copy', '127.0.0.1', setupKey)).json()).toMatchObject({ paired: false });
+  const [{ id }] = (await ann.call('GET', '/api/devices')).json().screens;
+  await ann.call('DELETE', `/api/devices/${id}`);
+  await sync.check();
+  expect(sync.unlinked?.code).toBeTruthy();
+
+  // Removing a prepared kiosk cancels its key, and keys run out.
+  const cancelled = (await ann.call('POST', '/api/devices/prepare', { name: 'Gone' })).json().setupKey;
+  await ann.call('DELETE', `/api/devices/${(await ann.call('GET', '/api/devices')).json().screens[0].id}`);
+  expect((await checkIn(central, 'late', '127.0.0.1', cancelled)).json().paired).toBe(false);
+  const old = (await ann.call('POST', '/api/devices/prepare', { name: 'Old' })).json().setupKey;
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 91 * 24 * 60 * 60_000);
+  expect((await checkIn(central, 'older', '127.0.0.1', old)).json().paired).toBe(false);
+});
+
+test('with codes turned off, unknown devices get nothing but prepared ones still work', async () => {
+  const strict = await buildCentralApp({ ...shared, dataDir: path.join(dir, 'strict'), pairingCodes: false });
+  try {
+    const account = await strict.createAccount('ann', PASSWORD);
+    expect((await checkIn(strict, 'a', '127.0.0.1')).json()).toEqual({ paired: false, code: null });
+    const key = strict.accounts.prepareDevice(account.id, 'Counter');
+    expect((await checkIn(strict, 'a', '127.0.0.1', key)).json()).toEqual({ paired: true, revisionId: null });
+  } finally {
+    await strict.close();
+  }
+});
+
+test('a flood from one network is limited, without affecting others or linked screens', async () => {
+  const account = central.accounts.list()[0]!;
+  const key = central.accounts.prepareDevice(account.id, 'Counter');
+  await checkIn(central, 'linked', '2001:db8:1:1::1', key);
+  // A new device and a new address in the same IPv6 network each time.
+  const statuses: number[] = [];
+  for (let i = 1; i <= 130; i++) statuses.push((await checkIn(central, `t${i}`, `2001:db8:1:1::${i.toString(16)}`)).statusCode);
+  expect(statuses.filter((status) => status === 200)).toHaveLength(50);
+  expect(statuses.at(-1)).toBe(429);
+  expect((await checkIn(central, 'linked', '2001:db8:1:1::1')).json().paired).toBe(true);
+  expect((await checkIn(central, 'new', '2001:db8:1:2::1')).statusCode).toBe(200);
+});
+
+test('counts IPv6 networks and IPv4 addresses as one visitor each', () => {
+  expect(visitorOf('203.0.113.9')).toBe('203.0.113.9');
+  expect(visitorOf('::ffff:203.0.113.9')).toBe('203.0.113.9');
+  for (const ip of ['2001:db8:0:1::1', '2001:0db8:0000:0001:ffff:1:2:3', '2001:DB8:0:1:a::']) expect(visitorOf(ip)).toBe('2001:db8:0:1::/64');
+  expect(visitorOf('2001:db8::1')).toBe('2001:db8:0:0::/64');
+  expect(visitorOf('::1')).toBe('0:0:0:0::/64');
+});
+
+test('only a few passwords are checked at once, and a flood is turned away', async () => {
+  const queue = new Queue(2, 3);
+  let running = 0;
+  let most = 0;
+  const job = async () => {
+    most = Math.max(most, ++running);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    running -= 1;
+  };
+  const results = await Promise.allSettled(Array.from({ length: 10 }, () => queue.run(job)));
+  expect([most, results.filter(({ status }) => status === 'fulfilled').length]).toEqual([2, 5]);
+  await expect(queue.run(() => Promise.reject(new Error('x')))).rejects.toThrow('x');
+  await Promise.all([queue.run(job), queue.run(job), queue.run(job)]);
+  expect(most).toBe(2);
+});
+
+test('screens added before setup keys existed keep working', async () => {
+  const folder = path.join(dir, 'older');
+  new Accounts(folder).close();
+  const db = new DatabaseSync(path.join(folder, 'central.db'));
+  db.exec(`DROP TABLE devices; PRAGMA user_version = 0;
+    CREATE TABLE devices (id TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE, name TEXT NOT NULL,
+      token TEXT NOT NULL UNIQUE, last_seen INTEGER, revision TEXT, error TEXT) STRICT;
+    INSERT INTO accounts VALUES ('a', 'ann', 'x'); INSERT INTO devices VALUES ('d', 'a', 'Window', 'hash', 5, NULL, NULL);`);
+  db.close();
+  for (let i = 0; i < 2; i++) {
+    const accounts = new Accounts(folder);
+    expect(accounts.devices('a')).toMatchObject([{ id: 'd', name: 'Window', lastSeenAt: 5, setupUntil: null }]);
+    accounts.close();
+  }
 });

@@ -27,31 +27,33 @@ const stateSchema = z.object({
  * whatever goes wrong here, the screen keeps playing what it has.
  */
 export class ScreenSync {
-  /** Shown on screen while waiting to be added to an account. */
-  code: string | null = null;
+  /** Shown on screen while the server doesn't know this one. The code is null when the server has those turned off. */
+  unlinked: { code: string | null } | null = null;
   readonly host: string;
   #dataDir: string;
+  #setupKey: string | undefined;
   #state: z.infer<typeof stateSchema>;
   #error: string | null = null;
   #failures = 0;
   #timer: NodeJS.Timeout | undefined;
   #stopping = new AbortController();
 
-  private constructor(dataDir: string, state: z.infer<typeof stateSchema>) {
+  private constructor(dataDir: string, state: z.infer<typeof stateSchema>, setupKey?: string) {
+    this.#setupKey = setupKey;
     this.#dataDir = dataDir;
     this.#state = state;
     this.host = new URL(state.server).host;
   }
 
-  static async open(dataDir: string, address: string): Promise<ScreenSync> {
+  static async open(dataDir: string, address: string, setupKey?: string): Promise<ScreenSync> {
     const url = new URL(address);
     const local = ['localhost', '127.0.0.1'].includes(url.hostname);
     if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) throw new Error('The central server address must start with https://');
     const file = path.join(dataDir, 'device.json');
     const saved = await readFile(file, 'utf8').then((text) => stateSchema.parse(JSON.parse(text)), () => null);
     // A key is only ever sent to the server it was made for.
-    if (saved?.server === url.origin) return new ScreenSync(dataDir, saved);
-    const sync = new ScreenSync(dataDir, { server: url.origin, token: randomBytes(32).toString('base64url'), paired: false, downloaded: saved?.downloaded ?? [] });
+    if (saved?.server === url.origin) return new ScreenSync(dataDir, saved, setupKey);
+    const sync = new ScreenSync(dataDir, { server: url.origin, token: randomBytes(32).toString('base64url'), paired: false, downloaded: saved?.downloaded ?? [] }, setupKey);
     await sync.#save({});
     return sync;
   }
@@ -116,10 +118,10 @@ export class ScreenSync {
 
   /** Returns the version this screen should show, if any. */
   async #checkIn(): Promise<string | null> {
-    const body = JSON.stringify({ revisionId: await this.#showing(), error: this.#error });
+    const body = JSON.stringify({ revisionId: await this.#showing(), error: this.#error, setupKey: this.#state.paired ? undefined : this.#setupKey });
     const response = await this.#request('/api/device/check-in', 20_000, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
     const reply = checkInReplySchema.parse(await response.json());
-    this.code = reply.paired ? null : reply.code;
+    this.unlinked = reply.paired ? null : { code: reply.code };
     if (reply.paired !== this.#state.paired) await this.#save({ paired: reply.paired });
     return reply.paired ? reply.revisionId : null;
   }

@@ -1,4 +1,4 @@
-import { deviceSchema, projectSchema, sessionSchema, templateSchema, versionSchema, type Project, type Session, type SlideContent, type Template } from '@billboard/schema';
+import { projectSchema, screensSchema, sessionSchema, setupKeySchema, templateSchema, versionSchema, type Project, type Session, type SlideContent, type Template } from '@billboard/schema';
 
 async function send(url: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(url, init);
@@ -27,7 +27,9 @@ export async function loadSession(): Promise<Session> {
 export const signIn = (username: string, password: string) => request('/api/login', json('POST', { username, password }));
 export const signOut = () => request('/api/logout', { method: 'POST' });
 
-export const loadDevices = async () => deviceSchema.array().parse(await request('/api/devices'));
+export const loadScreens = async () => screensSchema.parse(await request('/api/devices'));
+/** Returns the one-time key that links the kiosk to this account. */
+export const prepareDevice = async (name: string) => setupKeySchema.parse(await request('/api/devices/prepare', json('POST', { name }))).setupKey;
 export const addDevice = (code: string, name: string) => request('/api/devices', json('POST', { code, name }));
 export const removeDevice = (id: string) => request(`/api/devices/${id}`, { method: 'DELETE' });
 

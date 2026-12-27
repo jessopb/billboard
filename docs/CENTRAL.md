@@ -41,8 +41,18 @@ docker compose exec billboard node /app/central.js accounts        # lists every
 
 ## Add a screen
 
-1. Install the kiosk as described in [NUC.md](NUC.md).
-2. On the kiosk, set the server in `/etc/billboard/billboard.env`, then restart the service:
+There are two ways to link a kiosk to an account. Install it first, as described in [NUC.md](NUC.md).
+
+**With a setup key**, when you prepare the kiosk yourself:
+
+1. In Studio on the server, open **Screens**, enter a name and choose **Get setup key**.
+2. Add the two lines it shows to `/etc/billboard/billboard.env` on the kiosk, then run `sudo systemctl restart billboard`.
+
+The kiosk links itself the first time it reaches the server. The key works once, within 90 days. Until then, anyone who has it can use it, so treat it like a password; removing the screen in Studio cancels it.
+
+**With a code**, when the kiosk is already in front of someone:
+
+1. On the kiosk, set the server in `/etc/billboard/billboard.env`, then restart the service:
 
    ```bash
    BILLBOARD_SERVER=https://billboard.example.com
@@ -50,7 +60,9 @@ docker compose exec billboard node /app/central.js accounts        # lists every
    ```bash
    sudo systemctl restart billboard
    ```
-3. The TV shows a code in the corner. In Studio on the server, open **Screens** and enter it with a name.
+2. The TV shows a code in the corner. In Studio on the server, open **Screens** and enter it with a name.
+
+If you prepare every kiosk yourself, set `BILLBOARD_PAIRING_CODES=off` in `deploy/central/.env`. Unknown devices then get nothing from the server.
 
 From then on the screen follows that account. Publishing on the kiosk itself is refused, so the two can't disagree. To make it independent again, remove the screen in Studio, remove the setting, and restart the service.
 
@@ -87,4 +99,6 @@ The backup holds password hashes and everyone's slides, so store it safely.
 - Passwords are stored as scrypt hashes. After 10 wrong tries for a name, that visitor waits 15 minutes.
 - Each screen has its own key, which can only fetch what its account has published. Nobody's password is on a screen.
 - Accounts can't see each other's slides, files or screens.
+- One network can have 50 screens waiting for a code, and unknown devices may check in 120 times a minute. A whole IPv6 /64 network counts as one. Only two passwords are checked at a time. Linked screens are not affected by these limits.
+- These limits stop small floods, not large ones. Add rate limits in the reverse proxy, or a service in front of it. **The proxy must set `X-Forwarded-For`,** or all visitors share one limit.
 - There is no limit yet on how much space one account may use, so only add people you trust.

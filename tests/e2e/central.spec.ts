@@ -24,7 +24,7 @@ test('sign in, add a kiosk, publish to it, and survive being signed out', async 
   await button(page, 'Screens').click();
   const screens = page.getByRole('dialog', { name: 'Screens' });
   await screens.getByLabel('Code shown on the screen').fill(code!);
-  await screens.getByLabel('Name').fill('Front window');
+  await screens.getByRole('form', { name: 'Add with a code' }).getByLabel('Name').fill('Front window');
   await button(page, 'Add screen').click();
   await expect(screens.getByRole('listitem')).toContainText('Front window');
   await button(page, 'Close').click();
@@ -50,6 +50,10 @@ test('sign in, add a kiosk, publish to it, and survive being signed out', async 
 
   await button(page, 'Screens').click();
   await expect(screens.getByRole('listitem')).toContainText('Online, up to date', { timeout: 15_000 });
+  await screens.getByRole('form', { name: 'Prepare a kiosk' }).getByLabel('Name').fill('Counter');
+  await button(page, 'Get setup key').click();
+  await expect(screens.getByRole('group', { name: 'Setup key for Counter' })).toContainText(/BILLBOARD_SERVER=http:\/\/localhost:3112\s+BILLBOARD_SETUP_KEY=[\w-]{32}/);
+  await expect(screens.getByRole('listitem').filter({ hasText: 'Counter' })).toContainText('Waiting for its first start');
   await button(page, 'Close').click();
 
   // The session ends while there is unsaved work.

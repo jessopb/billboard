@@ -1,8 +1,8 @@
 import path from 'node:path';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { checkInReplySchema, checkInSchema, type Device, type Session } from '@billboard/schema';
-import { type Account, Accounts, PairingCodes, TryLimit, viewKey } from './accounts.ts';
+import { checkInReplySchema, checkInSchema, type Screens, type Session } from '@billboard/schema';
+import { type Account, Accounts, PairingCodes, RateLimit, TryLimit, viewKey, visitorOf } from './accounts.ts';
 import { addFileRoutes, addPresentationRoutes, buildBase, prepareDataDir, sendStored, type WebOptions } from './app.ts';
 import { exportBundle } from './bundle.ts';
 import { InputError } from './errors.ts';
@@ -13,6 +13,7 @@ const ONLINE_MS = 45_000;
 const COOKIE = 'billboard_session';
 
 const loginSchema = z.object({ username: z.string().max(200), password: z.string().max(200) });
+const prepareDeviceSchema = z.object({ name: z.string().trim().min(1).max(60) });
 const addDeviceSchema = z.object({ code: z.string().max(20), name: z.string().trim().min(1).max(60) });
 
 declare module 'fastify' {
@@ -26,6 +27,8 @@ export interface CentralOptions {
   sampleDir: string;
   fontsDir: string;
   web?: WebOptions;
+  /** Turn off when every screen is prepared with a setup key. Unknown devices then get nothing. */
+  pairingCodes?: boolean;
 }
 
 const sessionToken = (request: FastifyRequest) => new RegExp(`(?:^|; *)${COOKIE}=([\\w-]+)`).exec(request.headers.cookie ?? '')?.[1] ?? '';
@@ -36,10 +39,12 @@ const deviceToken = (request: FastifyRequest) => {
 };
 
 /** The central service: the same Studio for several accounts, plus the screens that follow them. */
-export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web }: CentralOptions) {
+export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairingCodes = true }: CentralOptions) {
   const accounts = new Accounts(dataDir);
   for (const { id } of accounts.list()) await prepareDataDir(accounts.dataDirOf(id), sampleDir);
   const codes = new PairingCodes();
+  // Enough for a store's worth of new screens behind one address.
+  const unknownScreens = new RateLimit(120);
   const [perName, perAddress] = [new TryLimit(10), new TryLimit(100)];
 
   // Behind a reverse proxy on the same machine or private network, use the visitor's real address.
@@ -76,12 +81,13 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web }: Cen
 
   app.post('/api/login', { bodyLimit: 10_000 }, async (request, reply) => {
     const { username, password } = loginSchema.parse(request.body);
-    const name = `${request.ip} ${username.trim().toLowerCase()}`;
+    const visitor = visitorOf(request.ip);
+    const name = `${visitor} ${username.trim().toLowerCase()}`;
     perName.check(name);
-    perAddress.check(request.ip);
+    perAddress.check(visitor);
     // Counted before checking, so many tries at once can't slip through.
     perName.failed(name);
-    perAddress.failed(request.ip);
+    perAddress.failed(visitor);
     const session = await accounts.signIn(username, password);
     if (!session) throw new InputError('That username and password do not match.', 401);
     perName.succeeded(name);
@@ -103,17 +109,20 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web }: Cen
     addPresentationRoutes(scope, fontsDir);
     scope.get('/api/active', async (request) => ({ manifest: await readActive(request.dataDir), filesBase: filesBase(request) }));
 
-    scope.get('/api/devices', async (request): Promise<Device[]> => {
+    scope.get('/api/devices', async (request): Promise<Screens> => {
       const active = (await readActive(request.dataDir))?.revisionId ?? null;
-      return accounts.devices(request.account!.id).map(({ id, name, lastSeenAt, revisionId, error }) => ({
+      const screens = accounts.devices(request.account!.id).map(({ id, name, lastSeenAt, setupUntil, revisionId, error }) => ({
         id,
         name,
         online: lastSeenAt !== null && Date.now() - lastSeenAt < ONLINE_MS,
         lastSeenAt: lastSeenAt === null ? null : new Date(lastSeenAt).toISOString(),
+        setupUntil: setupUntil === null ? null : new Date(setupUntil).toISOString(),
         current: active === null || revisionId === active,
         error,
       }));
+      return { screens, codes: pairingCodes };
     });
+    scope.post('/api/devices/prepare', async (request) => ({ setupKey: accounts.prepareDevice(request.account!.id, prepareDeviceSchema.parse(request.body).name) }));
     scope.post('/api/devices', async (request) => {
       const { code, name } = addDeviceSchema.parse(request.body);
       const key = `code ${request.account!.id}`;
@@ -135,9 +144,14 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web }: Cen
   // For screens, which have a key of their own instead of a login.
   app.post('/api/device/check-in', { bodyLimit: 10_000 }, async (request): Promise<z.infer<typeof checkInReplySchema>> => {
     const token = deviceToken(request);
-    const { revisionId, error } = checkInSchema.parse(request.body);
-    const device = accounts.deviceByToken(token);
-    if (!device) return { paired: false, code: codes.codeFor(token, request.ip) };
+    const { revisionId, error, setupKey } = checkInSchema.parse(request.body);
+    let device = accounts.deviceByToken(token);
+    if (!device) {
+      const visitor = visitorOf(request.ip);
+      unknownScreens.count(visitor);
+      device = setupKey ? accounts.useSetupKey(setupKey, token) : null;
+      if (!device) return { paired: false, code: pairingCodes ? codes.codeFor(token, visitor) : null };
+    }
     accounts.checkedIn(device.id, revisionId, error);
     return { paired: true, revisionId: (await readActive(accounts.dataDirOf(device.accountId)))?.revisionId ?? null };
   });

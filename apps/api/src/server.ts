@@ -13,6 +13,7 @@ const app = await buildApp({
   sampleDir: path.join(here, 'sample'),
   fontsDir: path.join(here, 'fonts'),
   server: process.env.BILLBOARD_SERVER || undefined,
+  setupKey: process.env.BILLBOARD_SETUP_KEY || undefined,
   web: {
     studioDir: path.join(here, 'studio'),
     playerDir: path.join(here, 'player'),

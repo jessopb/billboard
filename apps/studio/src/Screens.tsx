@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Trash2, X } from 'lucide-react';
-import type { Device } from '@billboard/schema';
-import { addDevice, loadDevices, removeDevice } from './api.ts';
+import type { Device, Screens as ScreenList } from '@billboard/schema';
+import { addDevice, loadScreens, prepareDevice, removeDevice } from './api.ts';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-function statusOf({ online, lastSeenAt, current, error }: Device): { text: string; tone: string } {
+function statusOf({ online, lastSeenAt, setupUntil, current, error }: Device): { text: string; tone: string } {
+  if (setupUntil) {
+    const until = new Date(setupUntil);
+    if (until < new Date()) return { text: 'The setup key ran out. Remove this screen and prepare it again.', tone: 'failed' };
+    return { text: `Waiting for its first start. The setup key works until ${dateFormat.format(until)}.`, tone: 'busy' };
+  }
   if (!lastSeenAt) return { text: 'Connecting…', tone: 'busy' };
   if (!online) return { text: `Offline since ${dateFormat.format(new Date(lastSeenAt))}. It keeps playing what it has.`, tone: 'unsaved' };
   if (error) return { text: `Could not update: ${error}`, tone: 'failed' };
@@ -15,11 +20,13 @@ function statusOf({ online, lastSeenAt, current, error }: Device): { text: strin
 /** The kiosks that show what this account publishes. */
 export function Screens({ onClose }: { onClose(): void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [screens, setScreens] = useState<Device[] | null>(null);
+  const [list, setList] = useState<ScreenList | null>(null);
+  const [prepared, setPrepared] = useState<{ name: string; setupKey: string } | null>(null);
+  const screens = list?.screens;
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const refresh = () => loadDevices().then(setScreens);
+  const refresh = () => loadScreens().then(setList);
   const run = async (failed: string, action: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true);
     setProblem('');
@@ -46,6 +53,13 @@ export function Screens({ onClose }: { onClose(): void }) {
     const form = event.currentTarget;
     const values = new FormData(form);
     if (await run('Not added', () => addDevice(String(values.get('code')), String(values.get('name'))))) form.reset();
+  };
+
+  const prepare = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const name = String(new FormData(form).get('name'));
+    if (await run('Not prepared', async () => setPrepared({ name, setupKey: await prepareDevice(name) }))) form.reset();
   };
 
   return (
@@ -81,12 +95,27 @@ export function Screens({ onClose }: { onClose(): void }) {
           })}
         </ul>
         {problem && <p role="alert">{problem}</p>}
-        <h3>Add a screen</h3>
-        <form onSubmit={add}>
-          <label>Code shown on the screen<input name="code" placeholder="ABCD-2345" autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={20} required /></label>
-          <label>Name<input name="name" placeholder="Front window" autoComplete="off" maxLength={60} required /></label>
-          <button disabled={busy}>Add screen</button>
+        {list?.codes && (
+          <>
+            <h3>Add a screen that shows a code</h3>
+            <form aria-label="Add with a code" onSubmit={add}>
+              <label>Code shown on the screen<input name="code" placeholder="ABCD-2345" autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={20} required /></label>
+              <label>Name<input name="name" placeholder="Front window" autoComplete="off" maxLength={60} required /></label>
+              <button disabled={busy}>Add screen</button>
+            </form>
+          </>
+        )}
+        <h3>Prepare a kiosk before it is installed</h3>
+        <form className="short" aria-label="Prepare a kiosk" onSubmit={prepare}>
+          <label>Name<input name="name" placeholder="Counter" autoComplete="off" maxLength={60} required /></label>
+          <button disabled={busy}>Get setup key</button>
         </form>
+        {prepared && (
+          <div className="setup" role="group" aria-label={`Setup key for ${prepared.name}`}>
+            <p>On the kiosk for “{prepared.name}”, add these lines to <code>/etc/billboard/billboard.env</code> and restart it. The key works once, and is not shown again.</p>
+            <pre>{`BILLBOARD_SERVER=${location.origin}\nBILLBOARD_SETUP_KEY=${prepared.setupKey}`}</pre>
+          </div>
+        )}
       </div>
     </dialog>
   );

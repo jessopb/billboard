@@ -67,7 +67,7 @@ Guide in `docs/CENTRAL.md`. Tested on one computer; not yet deployed anywhere.
 
 ## M6. Managed devices
 
-- [x] **6.1 Pairing.** The screen shows a code to enter in Studio. Its key can be revoked.
+- [x] **6.1 Pairing.** The screen shows a code to enter in Studio, or is prepared with a one-time setup key. Its key can be revoked.
 - [x] **6.2 Following the account.** Checks in every 10 seconds, backing off when the server is away. Downloads, checks everything, then switches; keeps the last three versions.
 - [x] **6.3 Status in Studio.** Online or last seen, up to date, and download errors.
 - [ ] **6.4 Different presentations on different screens.** Needs 5.4.

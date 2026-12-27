@@ -42,6 +42,7 @@ Status: **proposed** (not yet used in code), **accepted**, or **superseded**.
 | 34 | The TV shows a code to enter in Studio; the screen makes its own key | Nothing to type on the TV, and no password on it | accepted |
 | 35 | Screens ask every 10 seconds instead of keeping a connection open | Works through any network, and is easy to reason about. Publishing takes up to 10 seconds | accepted |
 | 36 | Signed-in slides load files from an address that contains a key tied to the session | Browsers don't send the login cookie from inside a locked-down slide. Weakening the cookie or the lock-down would be worse | accepted |
+| 37 | A kiosk can also be prepared with a one-time setup key, and codes can be turned off | Suits an owner who sets kiosks up before shipping them, and leaves unknown devices nothing to use up | accepted |
 
 ### Consequences to watch
 

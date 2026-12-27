@@ -32,6 +32,7 @@ async function serve(): Promise<void> {
     dataDir: dataDir!,
     sampleDir,
     fontsDir: path.join(here, 'fonts'),
+    pairingCodes: process.env.BILLBOARD_PAIRING_CODES !== 'off',
     web: {
       studioDir: path.join(here, 'studio'),
       playerDir: path.join(here, 'player'),

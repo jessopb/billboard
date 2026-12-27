@@ -4,6 +4,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { InputError } from './errors.ts';
 
+const MAX_DEVICES = 200;
+const SETUP_MS = 90 * 24 * 60 * 60_000;
 const SESSION_MS = 30 * 24 * 60 * 60_000;
 const COST: ScryptOptions = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 export const MIN_PASSWORD = 10;
@@ -14,6 +16,7 @@ export interface DeviceRow {
   accountId: string;
   name: string;
   lastSeenAt: number | null;
+  setupUntil: number | null;
   revisionId: string | null;
   error: string | null;
 }
@@ -33,11 +36,42 @@ async function hashPassword(password: string): Promise<string> {
   return `${salt.toString('base64')}.${(await derive(password, salt)).toString('base64')}`;
 }
 
+/**
+ * Runs a few slow jobs at once, lets some wait, and turns the rest away. Checking passwords is slow
+ * on purpose, so without this a flood of sign-ins would hold up everything else.
+ */
+export class Queue {
+  #running = 0;
+  #waiting: (() => void)[] = [];
+  #atOnce: number;
+  #maxWaiting: number;
+  constructor(atOnce: number, maxWaiting: number) {
+    this.#atOnce = atOnce;
+    this.#maxWaiting = maxWaiting;
+  }
+
+  async run<T>(job: () => Promise<T>): Promise<T> {
+    if (this.#running >= this.#atOnce) {
+      if (this.#waiting.length >= this.#maxWaiting) throw new InputError('Too many people are signing in right now. Try again in a moment.', 429);
+      // The job that finishes hands its place over.
+      await new Promise<void>((resolve) => this.#waiting.push(resolve));
+    } else this.#running += 1;
+    try {
+      return await job();
+    } finally {
+      const next = this.#waiting.shift();
+      if (next) next();
+      else this.#running -= 1;
+    }
+  }
+}
+
 /** Accounts, sign-ins and screens of the central service. Presentations are files, one folder per account. */
 export class Accounts {
   #db: DatabaseSync;
   #dataDir: string;
   /** Compared against for unknown names, so they take as long as known ones. */
+  #passwords = new Queue(2, 20);
   #decoy = hashPassword(randomBytes(16).toString('hex'));
 
   constructor(dataDir: string) {
@@ -53,6 +87,21 @@ export class Accounts {
         id TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE, name TEXT NOT NULL,
         token TEXT NOT NULL UNIQUE, last_seen INTEGER, revision TEXT, error TEXT) STRICT;
     `);
+    // Later changes to the tables, each applied once. A prepared screen has a setup key and no token yet.
+    if ((this.#db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version < 1) {
+      this.#db.exec(`
+        BEGIN IMMEDIATE;
+        CREATE TABLE devices_new (
+          id TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE, name TEXT NOT NULL,
+          token TEXT UNIQUE, setup TEXT UNIQUE, setup_until INTEGER, last_seen INTEGER, revision TEXT, error TEXT) STRICT;
+        INSERT INTO devices_new (id, account, name, token, last_seen, revision, error)
+          SELECT id, account, name, token, last_seen, revision, error FROM devices;
+        DROP TABLE devices;
+        ALTER TABLE devices_new RENAME TO devices;
+        PRAGMA user_version = 1;
+        COMMIT;
+      `);
+    }
   }
 
   close(): void {
@@ -88,7 +137,7 @@ export class Accounts {
   async signIn(username: string, password: string): Promise<{ account: Account; token: string } | null> {
     const row = this.#db.prepare('SELECT id, username, password FROM accounts WHERE username = ?').get(username.trim().toLowerCase()) as (Account & { password: string }) | undefined;
     const [salt, key] = (row?.password ?? (await this.#decoy)).split('.').map((part) => Buffer.from(part, 'base64'));
-    if (!timingSafeEqual(await derive(password, salt!), key!) || !row) return null;
+    if (!timingSafeEqual(await this.#passwords.run(() => derive(password, salt!)), key!) || !row) return null;
     const token = randomBytes(32).toString('base64url');
     this.#db.prepare('DELETE FROM sessions WHERE expires < ?').run(Date.now());
     this.#db.prepare('INSERT INTO sessions (token, view, account, expires) VALUES (?, ?, ?, ?)').run(hashToken(token), hashToken(viewKey(token)), row.id, Date.now() + SESSION_MS);
@@ -114,7 +163,7 @@ export class Accounts {
 
   devices(accountId: string): DeviceRow[] {
     return this.#db
-      .prepare('SELECT id, account AS accountId, name, last_seen AS lastSeenAt, revision AS revisionId, error FROM devices WHERE account = ? ORDER BY name')
+      .prepare('SELECT id, account AS accountId, name, last_seen AS lastSeenAt, setup_until AS setupUntil, revision AS revisionId, error FROM devices WHERE account = ? ORDER BY name')
       .all(accountId) as unknown as DeviceRow[];
   }
 
@@ -123,7 +172,28 @@ export class Accounts {
     return (row as unknown as { id: string; accountId: string } | undefined) ?? null;
   }
 
+  #checkRoom(accountId: string): void {
+    if (this.devices(accountId).length >= MAX_DEVICES) throw new InputError(`An account can have up to ${MAX_DEVICES} screens.`);
+  }
+
+  /** Adds a screen before it exists. Returns the key that links it, which is shown once and works once. */
+  prepareDevice(accountId: string, name: string): string {
+    this.#checkRoom(accountId);
+    const setupKey = randomBytes(24).toString('base64url');
+    this.#db.prepare('INSERT INTO devices (id, account, name, setup, setup_until) VALUES (?, ?, ?, ?, ?)').run(randomUUID(), accountId, name, hashToken(setupKey), Date.now() + SETUP_MS);
+    return setupKey;
+  }
+
+  /** Links a screen to the account that prepared it. One statement, so a key can't be used twice. */
+  useSetupKey(setupKey: string, token: string): { id: string; accountId: string } | null {
+    const row = this.#db
+      .prepare('UPDATE devices SET token = ?, setup = NULL, setup_until = NULL WHERE setup = ? AND setup_until > ? RETURNING id, account AS accountId')
+      .get(hashToken(token), hashToken(setupKey), Date.now());
+    return (row as unknown as { id: string; accountId: string } | undefined) ?? null;
+  }
+
   addDevice(accountId: string, name: string, tokenHash: string): void {
+    this.#checkRoom(accountId);
     this.#db.prepare('INSERT INTO devices (id, account, name, token) VALUES (?, ?, ?, ?)').run(randomUUID(), accountId, name, tokenHash);
   }
 
@@ -171,6 +241,41 @@ export class PairingCodes {
       return key;
     }
     return null;
+  }
+}
+
+/**
+ * Who to count a visitor as. One connection has a whole IPv6 network (the first four groups) to
+ * itself, so its addresses count as one.
+ */
+export function visitorOf(ip: string): string {
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)?.[1];
+  if (mapped) return mapped;
+  if (!ip.includes(':')) return ip;
+  const [start = '', end] = ip.toLowerCase().split('%')[0]!.split('::');
+  const [left, right] = [start, end ?? ''].map((part) => (part ? part.split(':') : []));
+  const groups = end === undefined ? left! : [...left!, ...Array<string>(Math.max(0, 8 - left!.length - right!.length)).fill('0'), ...right!];
+  return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, '')).join(':')}::/64`;
+}
+
+/** Allows so many requests per minute for each visitor. */
+export class RateLimit {
+  #counts = new Map<string, number>();
+  #minute = 0;
+  #max: number;
+  constructor(max: number) {
+    this.#max = max;
+  }
+
+  count(visitor: string): void {
+    const minute = Math.floor(Date.now() / 60_000);
+    if (minute !== this.#minute) {
+      this.#minute = minute;
+      this.#counts.clear();
+    }
+    const count = (this.#counts.get(visitor) ?? 0) + 1;
+    this.#counts.set(visitor, count);
+    if (count > this.#max) throw new InputError('Too many requests. Wait a minute and try again.', 429);
   }
 }
 

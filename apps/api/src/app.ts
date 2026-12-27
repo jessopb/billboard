@@ -181,12 +181,14 @@ export interface AppOptions {
   web?: WebOptions;
   /** The central service this screen follows. Without one, it works entirely on its own. */
   server?: string;
+  /** Links the screen to the account that prepared it, instead of a code. */
+  setupKey?: string;
 }
 
 /** The local service. It has no login, so it must only listen on this machine. */
-export async function buildApp({ dataDir, sampleDir, fontsDir, web, server }: AppOptions) {
+export async function buildApp({ dataDir, sampleDir, fontsDir, web, server, setupKey }: AppOptions) {
   await prepareDataDir(dataDir, sampleDir);
-  const sync = server ? await ScreenSync.open(dataDir, server) : null;
+  const sync = server ? await ScreenSync.open(dataDir, server, setupKey) : null;
   const app = await buildBase({ fontsDir, web });
   app.addHook('onRequest', async (request) => void (request.dataDir = dataDir));
   addPresentationRoutes(app, fontsDir, () => {
@@ -194,7 +196,7 @@ export async function buildApp({ dataDir, sampleDir, fontsDir, web, server }: Ap
   });
   app.get('/api/session', async (): Promise<Session> => ({ mode: 'local', managedBy: sync?.paired ? sync.host : null }));
   /** What the Player should be showing. */
-  app.get('/api/active', async () => ({ manifest: await readActive(dataDir), pairing: sync?.code ? { code: sync.code, host: sync.host } : null }));
+  app.get('/api/active', async () => ({ manifest: await readActive(dataDir), pairing: sync?.unlinked ? { ...sync.unlinked, host: sync.host } : null }));
   app.addHook('onClose', () => sync?.stop());
   return Object.assign(app, { sync });
 }

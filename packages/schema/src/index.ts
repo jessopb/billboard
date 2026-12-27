@@ -91,19 +91,26 @@ export const deviceSchema = z.object({
   name: z.string(),
   online: z.boolean(),
   lastSeenAt: z.iso.datetime().nullable(),
+  /** Set until a prepared screen first starts: when its setup key stops working. */
+  setupUntil: z.iso.datetime().nullable(),
   /** Whether it shows the account's active version. */
   current: z.boolean(),
   error: z.string().nullable(),
 });
 
+/** `codes` tells whether screens can also be added with a code. */
+export const screensSchema = z.object({ screens: z.array(deviceSchema), codes: z.boolean() });
+export const setupKeySchema = z.object({ setupKey: z.string() });
+
 /** What a screen tells the central service each time it checks in, and the answer. */
-export const checkInSchema = z.object({ revisionId: z.uuid().nullable(), error: z.string().max(300).nullable() });
+export const checkInSchema = z.object({ revisionId: z.uuid().nullable(), error: z.string().max(300).nullable(), setupKey: z.string().max(100).optional() });
 export const checkInReplySchema = z.discriminatedUnion('paired', [
-  z.object({ paired: z.literal(false), code: z.string().max(20) }),
+  z.object({ paired: z.literal(false), code: z.string().max(20).nullable() }),
   z.object({ paired: z.literal(true), revisionId: z.uuid().nullable() }),
 ]);
 
 export type Session = z.infer<typeof sessionSchema>;
+export type Screens = z.infer<typeof screensSchema>;
 export type Device = z.infer<typeof deviceSchema>;
 export type Version = z.infer<typeof versionSchema>;
 export type Template = z.infer<typeof templateSchema>;
