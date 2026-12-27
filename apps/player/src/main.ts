@@ -1,55 +1,69 @@
-import { fitSlide } from '@billboard/renderer';
+import { mountSlide, type MountedSlide } from '@billboard/renderer';
 import type { Manifest } from '@billboard/schema';
 
 const CHECK_EVERY_MS = 3000;
 const message = document.getElementById('message')!;
 
-interface Show { manifest: Manifest; frames: HTMLIFrameElement[] }
+interface Show { manifest: Manifest; slides: MountedSlide[]; release(): void }
 
 let current: Show | null = null;
 let next: Show | null = null;
 
-function scale({ manifest, frames }: Show): void {
-  const { scale, x, y } = fitSlide(manifest.canvas, { width: innerWidth, height: innerHeight });
-  for (const frame of frames) frame.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
-}
+const screen = () => ({ width: innerWidth, height: innerHeight });
 
 /** Loads every slide up front and keeps it, so playback never needs the network again. */
 async function load(manifest: Manifest): Promise<Show> {
   const base = `/revisions/${manifest.revisionId}/`;
+  const videos = new Map<string, string>();
+  const videoPaths = new Set(manifest.slides.map((slide) => slide.backgroundVideo));
   // Everything except the editable project, which playback doesn't use.
-  const files = manifest.files.filter((file) => file.path !== 'project.json');
-  const responses = await Promise.all(files.map((file) => fetch(base + file.path)));
-  if (responses.some((response) => !response.ok)) throw new Error('The revision is incomplete');
-  const frames = manifest.slides.map((slide) => {
-    const frame = document.createElement('iframe');
-    // No permissions: slides can't run scripts or reach the API.
-    frame.setAttribute('sandbox', '');
-    frame.width = String(manifest.canvas.width);
-    frame.height = String(manifest.canvas.height);
-    frame.src = base + slide.path;
-    return frame;
+  await Promise.all(
+    manifest.files.filter((file) => file.path !== 'project.json').map(async ({ path }) => {
+      const response = await fetch(base + path);
+      if (!response.ok) throw new Error('The revision is incomplete');
+      // Browsers stream videos bit by bit, so keep a full copy.
+      if (videoPaths.has(path)) videos.set(path, URL.createObjectURL(await response.blob()));
+    }),
+  );
+  const slides = manifest.slides.map((slide) => {
+    const mounted = mountSlide({ src: base + slide.path }, manifest.canvas, slide.backgroundVideo && videos.get(slide.backgroundVideo));
+    mounted.element.classList.add('slide');
+    mounted.fit(screen());
+    return mounted;
   });
-  const show = { manifest, frames };
-  scale(show);
-  const loaded = frames.map((frame) => new Promise((resolve) => frame.addEventListener('load', resolve, { once: true })));
-  document.body.append(...frames);
-  await Promise.all(loaded);
-  return show;
+  document.body.append(...slides.map((slide) => slide.element));
+  await Promise.all(slides.map((slide) => slide.ready));
+  return {
+    manifest,
+    slides,
+    release() {
+      slides.forEach((slide) => slide.element.remove());
+      videos.forEach((url) => URL.revokeObjectURL(url));
+    },
+  };
 }
 
 function play(index: number): void {
+  const showing = current?.slides.find((slide) => slide.element.classList.contains('showing'));
   // A new revision takes over between slides, starting from its first one.
+  const old = next && current;
   if (next) {
-    current?.frames.forEach((frame) => frame.remove());
     current = next;
     next = null;
     index = 0;
   }
-  const { manifest, frames } = current!;
-  frames.forEach((frame, i) => frame.classList.toggle('showing', i === index));
+  const { manifest, slides } = current!;
+  const slide = slides[index]!;
+  // A single slide stays up, without restarting its video.
+  if (slide !== showing) {
+    slide.start();
+    slide.element.classList.add('showing');
+    showing?.element.classList.remove('showing');
+    showing?.stop();
+  }
+  old?.release();
   message.style.display = 'none';
-  setTimeout(() => play((index + 1) % frames.length), manifest.slides[index]!.durationMs);
+  setTimeout(() => play((index + 1) % slides.length), manifest.slides[index]!.durationMs);
 }
 
 async function check(): Promise<void> {
@@ -61,7 +75,7 @@ async function check(): Promise<void> {
       if (!current) message.textContent = 'Nothing published yet';
     } else if (manifest.revisionId !== (next ?? current)?.manifest.revisionId) {
       const show = await load(manifest);
-      next?.frames.forEach((frame) => frame.remove());
+      next?.release();
       next = show;
       if (!current) play(0);
     }
@@ -73,5 +87,5 @@ async function check(): Promise<void> {
   setTimeout(check, CHECK_EVERY_MS);
 }
 
-addEventListener('resize', () => [current, next].forEach((show) => show && scale(show)));
+addEventListener('resize', () => [current, next].forEach((show) => show?.slides.forEach((slide) => slide.fit(screen()))));
 void check();

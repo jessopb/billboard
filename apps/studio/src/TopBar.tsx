@@ -1,0 +1,68 @@
+import type { ReactNode, RefObject } from 'react';
+import { Download, FolderOpen, Image, MonitorPlay, Play, Redo2, Save, Shapes, Type, Undo2, Upload, Video } from 'lucide-react';
+import { FileButton } from './FileButton.tsx';
+import type { SlideEditor } from './editor/index.ts';
+import type { Status } from './useTask.ts';
+
+interface Props {
+  title: string;
+  ready: boolean;
+  busy: boolean;
+  status: Status;
+  hasVideo: boolean;
+  editor: RefObject<SlideEditor | null>;
+  onImage(file: File): void;
+  onVideo(file: File): void;
+  onImport(file: File): void;
+  onExport(): void;
+  onPreview(): void;
+  onSave(): void;
+  onPublish(): void;
+}
+
+export const VIDEO_TYPES = 'video/mp4,video/webm,.mp4,.webm';
+
+export function TopBar({ title, ready, busy, status, hasVideo, editor, ...on }: Props) {
+  const add = (label: string, icon: ReactNode, onClick: () => void) => (
+    <button className="quiet" disabled={!ready} aria-label={`Add ${label.toLowerCase()}`} onClick={onClick}>{icon}{label}</button>
+  );
+  return (
+    <header>
+      <h1>{title}</h1>
+
+      <div className="group" role="group" aria-label="Add">
+        {add('Text', <Type />, () => editor.current?.addText())}
+        <FileButton className="quiet" label="Add image" inputLabel="Image file" accept="image/png,image/jpeg,image/gif,image/webp" disabled={!ready || busy} onFile={on.onImage}>
+          <Image />Image
+        </FileButton>
+        {add('Shape', <Shapes />, () => editor.current?.addShape())}
+        <FileButton className="quiet" label={hasVideo ? 'Replace video' : 'Add video'} inputLabel="Video file" accept={VIDEO_TYPES} disabled={!ready || busy} onFile={on.onVideo}>
+          <Video />Video
+        </FileButton>
+      </div>
+
+      <div className="group" role="group" aria-label="History">
+        <button className="quiet icon" disabled={!ready} aria-label="Undo" title="Undo (Ctrl+Z)" onClick={() => editor.current?.undo()}><Undo2 /></button>
+        <button className="quiet icon" disabled={!ready} aria-label="Redo" title="Redo (Ctrl+Shift+Z)" onClick={() => editor.current?.redo()}><Redo2 /></button>
+      </div>
+
+      <p className={`status ${status.tone}`} role="status">{status.text}</p>
+
+      <div className="group">
+        <button className="quiet" popoverTarget="file-menu"><FolderOpen />File</button>
+        <div id="file-menu" popover="auto" className="menu" onClick={(e) => e.currentTarget.hidePopover()}>
+          <FileButton className="quiet" label="Import…" inputLabel="Presentation file" accept=".zip,application/zip" disabled={busy} onFile={on.onImport}>
+            <Upload />Import…
+          </FileButton>
+          <button className="quiet" disabled={!ready || busy} onClick={on.onExport}><Download />Export published</button>
+        </div>
+        <a className="button quiet" href="/player/" target="_blank" rel="noreferrer" title="Open the player in a new tab"><MonitorPlay />Player</a>
+        <button className="quiet" disabled={!ready} onClick={on.onPreview}><Play />Preview</button>
+      </div>
+      <div className="group">
+        <button disabled={busy || !ready} onClick={on.onSave}><Save />Save</button>
+        <button className="primary" disabled={busy || !ready} onClick={on.onPublish}>Publish</button>
+      </div>
+    </header>
+  );
+}

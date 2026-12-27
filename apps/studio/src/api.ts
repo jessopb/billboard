@@ -28,6 +28,29 @@ export async function uploadImage(file: File): Promise<{ src: string; width: num
   return { src, width: image.naturalWidth, height: image.naturalHeight };
 }
 
+/** Reads a video's size in this browser, which also shows whether it can play at all. */
+async function canPlay(file: File): Promise<boolean> {
+  const video = document.createElement('video');
+  const url = URL.createObjectURL(file);
+  try {
+    return await new Promise((resolve) => {
+      video.onloadeddata = () => resolve(video.videoWidth > 0);
+      video.onerror = () => resolve(false);
+      video.muted = true;
+      video.preload = 'auto';
+      video.src = url;
+    });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export async function uploadVideo(file: File): Promise<string> {
+  if (!(await canPlay(file))) throw new Error('This browser can\'t play that video. Use an MP4 with H.264 video, or a WebM.');
+  const { src } = (await request('/api/videos', { method: 'POST', headers: { 'content-type': 'video/mp4' }, body: file })) as { src: string };
+  return src;
+}
+
 export const importBundle = async (file: File) =>
   projectSchema.parse(await request('/api/import', { method: 'POST', headers: { 'content-type': 'application/zip' }, body: file }));
 

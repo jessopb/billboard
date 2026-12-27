@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@billboard/editor-document": "^0.0.0",
+    "@billboard/fonts": "^0.0.0",
     "@billboard/renderer": "^0.0.0",
     "@billboard/schema": "^0.0.0",
     "@fastify/static": "^11.0.0",

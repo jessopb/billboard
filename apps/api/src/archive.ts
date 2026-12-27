@@ -1,10 +1,10 @@
 import type { Readable } from 'node:stream';
 import { openPromise, type Entry } from 'yauzl';
 import { InputError } from './errors.ts';
-import { MB } from './files.ts';
+import { MB, saveStream } from './files.ts';
 
 const MAX_FILES = 2000;
-const MAX_UNPACKED = 500 * MB;
+const MAX_UNPACKED = 1000 * MB;
 
 const unreadable = () => new InputError('That is not a readable ZIP file.');
 
@@ -12,6 +12,8 @@ export interface Archive {
   names: string[];
   /** Unpacks one file, stopping as soon as it passes `maxBytes`. */
   read(name: string, maxBytes: number): Promise<Buffer>;
+  /** Unpacks one file to disk, for files too large to hold in memory. */
+  extract(name: string, to: string, maxBytes: number): Promise<void>;
   close(): void;
 }
 
@@ -48,6 +50,15 @@ export async function openArchive(file: string, allowed: RegExp): Promise<Archiv
         const chunks: Buffer[] = [];
         for await (const chunk of stream) chunks.push(chunk as Buffer);
         return Buffer.concat(chunks);
+      } catch {
+        throw new InputError(`${name} is damaged.`);
+      }
+    },
+    async extract(name, to, maxBytes) {
+      const entry = entries.get(name)!;
+      if (entry.uncompressedSize > maxBytes) throw new InputError(`${name} is too large.`);
+      try {
+        await saveStream(await zip.openReadStreamPromise(entry), to, maxBytes);
       } catch {
         throw new InputError(`${name} is damaged.`);
       }

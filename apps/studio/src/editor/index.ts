@@ -6,7 +6,7 @@ import type { CanvasSize, SlideContent } from '@billboard/schema';
  */
 export type ElementKind = 'text' | 'image' | 'shape';
 export type LayerMove = 'front' | 'forward' | 'backward' | 'back';
-export type StyleName = 'left' | 'top' | 'width' | 'height' | 'font-size' | 'font-weight' | 'text-align' | 'color' | 'background-color';
+export type StyleName = 'left' | 'top' | 'width' | 'height' | 'font-family' | 'font-size' | 'font-weight' | 'text-align' | 'color' | 'background-color';
 
 export interface ElementInfo {
   id: string;
@@ -19,6 +19,7 @@ export interface SelectedElement extends ElementInfo {
   y: number;
   width: number;
   height: number;
+  fontFamily: string;
   fontSize: number;
   bold: boolean;
   align: string;
@@ -53,7 +54,10 @@ export interface SlideEditor {
   addSlide(): string;
   openSlide(id: string): void;
   removeSlide(id: string): void;
-  select(id: string): void;
+  /** Shows a video behind the open slide. It belongs to the project, not the editor document. */
+  showVideo(src: string | undefined): void;
+  /** `null` selects nothing, which shows the slide's own settings. */
+  select(id: string | null): void;
   setStyle(name: StyleName, value: string): void;
   moveLayer(move: LayerMove): void;
   remove(): void;

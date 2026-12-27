@@ -27,6 +27,13 @@ Status: **proposed** (not yet used in code), **accepted**, or **superseded**.
 | 19 | Imports go to a temporary file and are read one image at a time (`yauzl`, `yazl`) | Keeps memory low and the API responsive on a small NUC | accepted |
 | 20 | Every image is fully decoded with `sharp` before it is stored; the limit is 60 megapixels | Catches damaged files before they reach a screen. `sharp` is a native module, so the NUC build must include the right version | accepted |
 | 21 | The Player's own port only reaches playback files | Limits what an exposed Player address can do | accepted |
+| 22 | Five open-licensed fonts are bundled; Arimo is the default | Slides look the same on every machine. Arimo has Arial's letter widths. Covers Latin scripts only | accepted |
+| 23 | In production one Node process serves Studio, Player and API on one loopback port, and refuses unknown hostnames | Simple to run, and safe without a login. Operators connect through SSH | accepted |
+| 24 | The kiosk is `cage` plus Google Chrome under systemd, without a desktop | Nothing else can appear over the slides. Ubuntu's Chromium is a snap, which is unreliable for a system user | accepted |
+| 25 | Releases contain their own Node, and sit side by side with a `current` link | The NUC needs no toolchain, and rolling back is one command | accepted |
+| 26 | A background video belongs to the slide in our own model, and plays behind the slide's frame, not inside it | Locked-down frames can't start videos, and loosening them would weaken security. It also lets the Player pause videos that aren't showing | accepted |
+| 27 | Videos are checked for format but not converted: MP4 with H.264, VP9 or AV1, or WebM, up to 200 MB | Converting would need FFmpeg and a lot of processor time on the NUC | accepted |
+| 28 | Studio's interface is our own: things to add are in the top bar, slides on the left, and settings for the selected element or the slide on the right. Icons come from Lucide, bundled | GrapesJS's own panels are made for web pages. One place per job is easier to learn | accepted |
 
 ### Consequences to watch
 
@@ -34,8 +41,7 @@ Status: **proposed** (not yet used in code), **accepted**, or **superseded**.
 - **#7:** GrapesJS drags only one element at a time in this mode, so multi-selection is off for now.
 - **Offline:** GrapesJS by default sends telemetry and loads an icon font from a CDN. Both are switched off.
 - **No login:** Studio's address can edit and publish. Add authentication at the API before any network exposure beyond a trusted proxy.
-- **Fonts:** Slides use the system's Arial or Liberation Sans, so text could wrap differently on a NUC with other fonts. Fonts must be bundled before installing on a NUC.
-- **#8:** A sandboxed iframe has an opaque origin. Images load normally (verified); bundled fonts will need CORS headers from the local service.
+- **#8:** A sandboxed iframe has an opaque origin. Images load normally (verified); fonts are sent with a CORS header, for font files only.
 
 ## Open questions
 
@@ -43,13 +49,13 @@ None of these block milestones 1–3.
 
 | Question | Working assumption | Needed by |
 | --- | --- | --- |
-| Local admin access | On the device only; authenticated LAN access later | M4 |
+| Local admin access | On the device, or through SSH; authenticated LAN access later | Before any network exposure |
 | NUC OS version and display resolution | Current Ubuntu LTS, 1920×1080 landscape | M4 |
 | Central auth provider, user or organization ownership | Undecided | M5 |
 | Can a managed device be overridden locally? | Yes, explicitly and visibly | M6 |
 | VPS domain and retention policy | Undecided | M7 |
-| Audio, video, scheduled playlists | Not in the MVP | After the MVP |
+| Audio, movable video, scheduled playlists | Not in the MVP | After the MVP |
 
 ## Deviations from the brief
 
-None.
+- **Background video** is included now, at the owner's request. The brief left video out of the MVP. Sound and video as a movable element are still out.

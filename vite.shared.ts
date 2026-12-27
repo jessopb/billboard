@@ -27,6 +27,7 @@ const api = local(ports.api);
 export const studioProxy = {
   '/api': api,
   '/assets': api,
+  '/fonts': api,
   '/revisions': api,
   '/player': { target: local(ports.player), ws: true },
 };
@@ -34,5 +35,5 @@ export const studioProxy = {
 /** The Player's own port only reaches what playback needs: no drafts, uploads or publishing. */
 export const playerProxy = {
   '^/api/active$': api,
-  '^/revisions/[\\w-]+/(?:slides|assets)/[\\w-]+\\.\\w+$': api,
+  '^/revisions/[\\w-]+/(?:slides|assets|fonts)/[\\w-]+\\.\\w+$': api,
 };

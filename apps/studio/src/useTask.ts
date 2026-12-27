@@ -1,34 +1,39 @@
 import { useCallback, useRef, useState } from 'react';
 
+export interface Status { text: string; tone: '' | 'busy' | 'unsaved' | 'done' | 'failed' }
+
 /** Without a `done` message, the task itself counts as an edit. */
 interface Messages { doing: string; done?: string; failed: string }
 
 /** Runs one task at a time, shows how it went and keeps track of unsaved edits. */
 export function useTask() {
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState<Status>({ text: '', tone: '' });
   const [busy, setBusy] = useState(false);
   const edits = useRef(0);
 
   const edited = useCallback(() => {
     edits.current += 1;
-    setStatus('Unsaved changes');
+    setStatus({ text: 'Unsaved changes', tone: 'unsaved' });
   }, []);
+
+  const fail = useCallback((what: string, error: unknown) => setStatus({ text: `${what}: ${(error as Error).message}`, tone: 'failed' }), []);
 
   const run = async (messages: Messages, task: () => Promise<unknown>) => {
     setBusy(true);
-    setStatus(messages.doing);
+    setStatus({ text: messages.doing, tone: 'busy' });
     const before = edits.current;
     try {
       await task();
       // Edits made meanwhile are not part of what was just saved.
       if (!messages.done) edited();
-      else setStatus(edits.current === before ? messages.done : `${messages.done}. Newer changes are not saved.`);
+      else if (edits.current === before) setStatus({ text: messages.done, tone: 'done' });
+      else setStatus({ text: `${messages.done}. Newer changes are not saved.`, tone: 'unsaved' });
     } catch (error) {
-      setStatus(`${messages.failed}: ${(error as Error).message}`);
+      fail(messages.failed, error);
     } finally {
       setBusy(false);
     }
   };
 
-  return { status, setStatus, busy, edited, run };
+  return { status, fail, busy, edited, run };
 }

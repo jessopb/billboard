@@ -45,7 +45,7 @@ async function resize(page: Page, handle: string, dx: number, dy: number) {
 
 async function exportedHtml(page: Page) {
   await button(page, 'Preview').click();
-  const html = await page.getByTitle('Slide preview').getAttribute('srcdoc');
+  const html = await page.getByRole('dialog', { name: 'Preview' }).getByTitle('Slide').getAttribute('srcdoc');
   await button(page, 'Close').click();
   return html!;
 }
@@ -64,13 +64,26 @@ for (const viewport of [{ width: 1100, height: 700 }, { width: 1800, height: 700
   });
 }
 
+for (const [width, share] of [[390, 0.85], [600, 0.85], [950, 0.6]] as const) {
+  test(`the slide stays usable in a window ${width} pixels wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    await open(page);
+    const [frame, main] = [(await page.locator(FRAME).boundingBox())!, (await page.locator('main').boundingBox())!];
+    expect(main.width).toBe(width);
+    expect(frame.width).toBeGreaterThan(width * share);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await grab(page, '#subhead', 100, 100);
+    await expect.poll(async () => (await box(page, '#subhead'))[0]).toBeGreaterThan(200);
+  });
+}
+
 test('elements drag and resize freely without moving anything else', async ({ page }) => {
   await open(page);
   await grab(page, '#headline', 100, -150);
   await expect.poll(() => box(page, '#headline')).toEqual([240, 150, 820, 312]);
   // One click right after a drag must select the next element.
   await slide(page).locator('#photo').click();
-  await expect(page.getByRole('region', { name: 'Selected element' }).getByRole('heading')).toHaveText('Image');
+  await expect(page.getByRole('region', { name: 'Selected element' }).getByRole('heading', { level: 2 })).toHaveText('Image');
   await resize(page, 'br', -100, -100);
   await expect.poll(() => box(page, '#photo')).toEqual([1060, 190, 600, 600]);
   await resize(page, 'cl', -100, 0);
@@ -129,7 +142,7 @@ test('added elements can be placed by number, nudged and deleted', async ({ page
 
 test('exported HTML matches the editor pixel for pixel, outside GrapesJS', async ({ page, browser }, info) => {
   // This window size makes the editor show the slide at exactly 100%.
-  await page.setViewportSize({ width: 1920 + 80 + 270 + 170, height: 1080 + 80 + 52 });
+  await page.setViewportSize({ width: 1920 + 80 + 200 + 280, height: 1080 + 80 + 56 });
   await open(page);
   expect(await scaleOf(page)).toBeCloseTo(1, 5);
 
@@ -146,7 +159,7 @@ test('exported HTML matches the editor pixel for pixel, outside GrapesJS', async
   expect(html).not.toMatch(/gjs|<script/i);
 
   // Hide the editor's selection tools and leave only the slide.
-  await page.addStyleTag({ content: '.gjs-tools, .gjs-cv-canvas__spots { visibility: hidden !important; }' });
+  await page.addStyleTag({ content: '.gjs-tools, .gjs-resizer-c, .gjs-cv-canvas__spots { visibility: hidden !important; }' });
   await slide(page).locator('body').evaluate((body) => {
     body.querySelectorAll('.gjs-selected, .gjs-hovered').forEach((el) => el.classList.remove('gjs-selected', 'gjs-hovered'));
   });
@@ -169,4 +182,41 @@ test('exported HTML matches the editor pixel for pixel, outside GrapesJS', async
   writeFileSync(info.outputPath('exported.png'), outside);
   writeFileSync(info.outputPath('diff.png'), PNG.sync.write(diff));
   expect(changed).toBe(0);
+});
+
+test('the right panel follows the selection, and thumbnails follow the slide', async ({ page }) => {
+  await open(page);
+  const settings = page.getByRole('region', { name: 'Slide settings' });
+  const element = page.getByRole('region', { name: 'Selected element' });
+  const heading = page.getByRole('region', { name: 'Layers' }).getByRole('button', { name: 'Welcome to the store' });
+  const handle = page.locator('.gjs-resizer-h-br');
+  await expect(settings).toBeVisible();
+
+  await heading.click();
+  await expect(element).toBeVisible();
+  await expect(settings).toHaveCount(0);
+  // Using our own controls must not hide the resize handles.
+  await button(page, 'File').click();
+  await page.keyboard.press('Escape');
+  await button(page, 'Bold').click();
+  await expect(button(page, 'Bold')).toHaveAttribute('aria-pressed', 'false');
+  await expect(handle).toBeVisible();
+  const thumbnail = page.getByRole('navigation', { name: 'Slides' }).locator('iframe');
+  await expect(thumbnail).toHaveCount(1);
+  await expect(thumbnail).toHaveAttribute('srcdoc', /font-weight:\s*400/);
+
+  await button(page, 'Slide settings').click();
+  await expect(settings).toBeVisible();
+  await expect(handle).toBeHidden();
+
+  await heading.click();
+  await expect(element).toBeVisible();
+  const area = (await page.locator('main').boundingBox())!;
+  await page.mouse.click(area.x + 5, area.y + 5);
+  await expect(settings).toBeVisible();
+
+  await slide(page).locator('#photo').click();
+  await expect(element).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(settings).toBeVisible();
 });

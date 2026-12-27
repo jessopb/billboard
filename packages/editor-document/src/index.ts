@@ -155,6 +155,15 @@ export function listImages(document: EditorDocument): string[] {
   return [...images];
 }
 
+/** Names of every font family the slides choose. */
+export function listFonts(document: EditorDocument): string[] {
+  const families = list(document.data.styles).flatMap((rule) => {
+    const value = isObject(rule) && isObject(rule.style) ? rule.style['font-family'] : undefined;
+    return typeof value === 'string' ? value.split(',').map((name) => name.trim().replace(/^["']|["']$/g, '')) : [];
+  });
+  return [...new Set(families)];
+}
+
 /** A copy that points to images under new names. Ordinary text is never touched. */
 export function renameImages(document: EditorDocument, names: ReadonlyMap<string, string>): EditorDocument {
   const copy = structuredClone(document);

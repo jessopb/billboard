@@ -2,7 +2,7 @@
 
 Local-first digital signage: design slides in a browser and loop them fullscreen on a store TV, with no internet needed. See `BILLBOARD_SPEC.md` for the brief and `docs/PLAN.md` for progress.
 
-You can design slides, upload images, publish, and watch the result loop in the Player. Presentations can be exported and imported as ZIP files. Device setup and remote management don't exist yet.
+You can design slides, upload images and background videos, publish, and watch the result loop in the Player. Presentations can be exported and imported as ZIP files. To put it on a store TV, see `docs/NUC.md`. There is no login or remote management yet.
 
 ## Run it
 
@@ -29,8 +29,10 @@ Press **Publish** in Studio and the Player picks up the change within a few seco
 | `npm run typecheck` | Checks types |
 | `npm test` | Runs the unit and API tests |
 | `npx playwright install chromium` | One-time browser download for the next command |
-| `npm run test:e2e` | Builds both apps and tests them in a real browser; uses its own ports and data |
-| `npm run build` | Builds both apps into their `dist/` folders |
+| `npm run test:e2e` | Builds the production version and tests it in a real browser; uses its own ports and data |
+| `npm run build` | Builds the production version into `dist/` |
+| `BILLBOARD_DATA_DIR=data/local npm start` | Runs `dist/`: Studio, Player and API together on http://localhost:3000 |
+| `npm run package` | Packs a release for a store NUC into `release/` |
 
 ## Settings
 

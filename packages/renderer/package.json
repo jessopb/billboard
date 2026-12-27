@@ -1,1 +1,1 @@
-{"name":"@billboard/renderer","version":"0.0.0","private":true,"type":"module","exports":"./src/index.ts","dependencies":{"@billboard/schema":"^0.0.0"}}
+{"name":"@billboard/renderer","version":"0.0.0","private":true,"type":"module","exports":"./src/index.ts","dependencies":{"@billboard/fonts":"^0.0.0","@billboard/schema":"^0.0.0"}}
