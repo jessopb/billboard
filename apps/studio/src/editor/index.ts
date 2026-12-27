@@ -1,4 +1,4 @@
-import type { CanvasSize, SlideBackground, SlideContent } from '@billboard/schema';
+import type { CanvasSize, Project, SlideBackground, SlideContent } from '@billboard/schema';
 
 /**
  * The Studio's view of the editor. Nothing outside this folder may import GrapesJS
@@ -33,10 +33,12 @@ export interface EditorState {
   selected: SelectedElement | null;
 }
 
+export type EditorDocument = Project['editorDocument'];
+
 export interface EditorOptions {
   container: HTMLElement;
   canvas: CanvasSize;
-  document: { engine: string; data: Record<string, unknown> };
+  document: EditorDocument;
   onState(state: EditorState): void;
   onEdit(): void;
 }
@@ -44,16 +46,18 @@ export interface EditorOptions {
 export interface SlideEditor {
   /** Applies any text still being typed. Call before `getDocument` or `exportSlides`. */
   finishEditing(): Promise<void>;
-  getDocument(): { engine: string; data: Record<string, unknown> };
+  getDocument(): EditorDocument;
   /** Every slide, in no particular order. Playback order belongs to the project. */
   exportSlides(): SlideContent[];
   addText(): void;
   addShape(): void;
   addImage(image: { src: string; width: number; height: number }): void;
-  /** Adds an empty slide, opens it and returns its ID. */
-  addSlide(): string;
-  /** Adds a copy of a slide's elements as a new slide, opens it and returns its ID. */
-  duplicateSlide(id: string): string;
+  /** Swaps the selected image, which keeps its place and size. */
+  replaceImage(src: string): void;
+  /** Adds a slide, opens it and returns its ID. It starts empty, or as a copy of a one-slide document. */
+  addSlide(from?: EditorDocument): string;
+  /** One slide as a document of its own, for duplicating or keeping as a template. */
+  getSlide(id: string): EditorDocument;
   openSlide(id: string): void;
   removeSlide(id: string): void;
   /** Shows the open slide's background. It belongs to the project, not the editor document. */
@@ -74,4 +78,5 @@ export interface SlideEditor {
   destroy(): void;
 }
 
+export { BUILT_IN_TEMPLATES } from './templates.ts';
 export { createGrapesEditor as createSlideEditor } from './grapes.ts';

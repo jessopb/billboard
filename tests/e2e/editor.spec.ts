@@ -7,6 +7,11 @@ const sample = readFileSync('fixtures/sample/project.json', 'utf8');
 const FRAME = 'main iframe.gjs-frame';
 const slide = (page: Page) => page.frameLocator(FRAME);
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+/** Adds an empty slide through the gallery. */
+const addBlank = async (page: Page) => {
+  await button(page, 'Add slide').click();
+  await button(page, 'Blank').click();
+};
 
 /** Position and size in slide pixels. */
 const box = (page: Page, selector: string) =>
@@ -294,7 +299,7 @@ test('elements can be duplicated, and copied to another slide', async ({ page })
   await expect.poll(position).toEqual(['180', '340']);
   await page.keyboard.press('Control+D');
   await expect.poll(count).toBe(6);
-  await button(page, 'Add slide').click();
+  await addBlank(page);
   await expect.poll(count).toBe(0);
   await page.keyboard.press('Control+V');
   await expect.poll(count).toBe(1);

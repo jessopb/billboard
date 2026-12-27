@@ -5,11 +5,33 @@ import { SLIDE_ROOT_CLASS, slideBackgroundCss, slideBaseCss, styleBackgroundVide
 import { ELEMENT_TYPES, kindOf, registerElements } from './elements.ts';
 import { fixSnapping } from './snapping.ts';
 import type { SlideBackground } from '@billboard/schema';
-import type { EditorOptions, ElementInfo, ElementKind, SelectedElement, SlideEditor, StyleName } from './index.ts';
+import type { EditorDocument, EditorOptions, ElementInfo, ElementKind, SelectedElement, SlideEditor, StyleName } from './index.ts';
 
 const ENGINE = 'grapesjs';
 
 type ElementCopy = Record<string, unknown> & { style?: Record<string, string> };
+interface SavedElement { attributes?: Record<string, unknown>; components?: SavedElement[]; [key: string]: unknown }
+interface SavedSlides {
+  pages: { id: string; frames: { component?: SavedElement }[] }[];
+  styles: { selectors: string[]; style: Record<string, string> }[];
+}
+
+/** The elements of a one-slide document, without their IDs, ready to add to another slide. */
+function copiesFrom({ engine, data }: EditorDocument): ElementCopy[] {
+  if (engine !== ENGINE) throw new Error(`Unsupported editor document: ${engine}`);
+  const { pages, styles } = data as unknown as SavedSlides;
+  const copy = ({ attributes = {}, components, ...rest }: SavedElement): ElementCopy => {
+    const { id, ...others } = attributes;
+    const style = Object.assign({}, ...styles.filter((rule) => rule.selectors.includes(`#${id}`)).map((rule) => rule.style)) as Record<string, string>;
+    return {
+      ...rest,
+      ...(Object.keys(others).length ? { attributes: others } : {}),
+      ...(components ? { components: components.map(copy) } : {}),
+      ...(Object.keys(style).length ? { style } : {}),
+    };
+  };
+  return (pages[0]?.frames[0]?.component?.components ?? []).map(copy);
+}
 
 export function createGrapesEditor({ container, canvas, document, onState, onEdit }: EditorOptions): SlideEditor {
   if (document.engine !== ENGINE) throw new Error(`Unsupported editor document: ${document.engine}`);
@@ -326,19 +348,35 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
       addElement('image', Math.round(width * scale), Math.round(height * scale), { attributes: { src, alt: '' } });
     },
 
-    addSlide() {
+    replaceImage(src) {
+      const component = selectedElement();
+      if (!component || kindOf(component.get('type')!) !== 'image') return;
+      finishLive();
+      component.set({ src });
+      component.addAttributes({ src });
+      component.addStyle({ 'object-fit': 'cover' });
+      editor.refresh({ tools: true });
+    },
+
+    addSlide(from) {
       const id = `slide-${crypto.randomUUID()}`;
-      changeSlides(() => editor.Pages.add({ id }, { select: true }));
+      changeSlides(() => {
+        editor.Pages.add({ id }, { select: true });
+        if (from) root().append(copiesFrom(from));
+      });
       return id;
     },
-    duplicateSlide(id) {
-      const copyId = `slide-${crypto.randomUUID()}`;
-      changeSlides(() => {
-        const copies = editor.Pages.get(id)!.getMainComponent().components().map(copyOf);
-        editor.Pages.add({ id: copyId }, { select: true });
-        root().append(copies);
-      });
-      return copyId;
+    getSlide(id) {
+      finishLive();
+      const { pages, styles } = JSON.parse(JSON.stringify(editor.getProjectData())) as SavedSlides;
+      const page = pages.find((candidate) => candidate.id === id)!;
+      const used = new Set<string>();
+      const walk = (component: SavedElement) => {
+        used.add(`#${component.attributes?.id}`);
+        component.components?.forEach(walk);
+      };
+      page.frames.forEach((frame) => frame.component && walk(frame.component));
+      return { engine: ENGINE, data: { assets: [], pages: [page], styles: styles.filter((rule) => rule.selectors.every((name) => used.has(name))) } };
     },
     openSlide(id) {
       if (editor.Pages.getSelected()?.getId() !== id) changeSlides(() => editor.Pages.select(id));

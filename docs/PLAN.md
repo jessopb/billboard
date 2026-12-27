@@ -18,7 +18,7 @@ The owner asked for the full path early, so 1.2 and the core of M2 and M3 were b
 - [x] **1.2c Studio layout.** Everything to add is in the top bar, slide thumbnails on the left, settings on the right. Works in narrow windows.
 - [x] **1.2d Live editing.** Changes show while typing and undo as one step. Layers can be dragged. Each slide can have a background colour or picture. Background and timing changes are not covered by Undo.
 - [x] **1.2e Copying.** Duplicate a slide or an element, copy and paste elements between slides, and drag slides into order.
-- [ ] **1.2f Slide templates.** Requested by the owner. A library to start a new slide from: a few built in, plus "Save as template" for the owner's own. Reuses the copying in 1.2e. Templates must work offline and use only bundled fonts.
+- [x] **1.2f Slide templates.** Requested by the owner. "Add slide" opens a gallery: blank, six built in, and the owner's own, saved from any slide. Images can be replaced in place. Own templates are kept in `templates/` in the data folder. They are not part of an export, and any future clean-up of unused images must keep the ones they use.
 - [ ] **1.3 Reset and docs.** `npm run reset` for development data only, `.env.example`, `README.md`, lint, and a browser smoke test. README, `.env.example` and browser tests are done; reset and lint are not.
 - [ ] **1.4 Editing gaps.** A real slide background, multi-selection drag, visible snap lines, renaming slides, and reusing uploaded images.
 

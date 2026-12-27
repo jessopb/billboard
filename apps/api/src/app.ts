@@ -12,6 +12,7 @@ import { InputError } from './errors.ts';
 import { MB, withUpload, writeAtomic } from './files.ts';
 import { checkImage, MAX_IMAGE_BYTES, storeImage } from './images.ts';
 import { publish, readActive } from './revisions.ts';
+import { deleteTemplate, listTemplates, saveTemplate } from './templates.ts';
 import { checkVideo, MAX_VIDEO_BYTES, storeVideo } from './videos.ts';
 
 const MAX_BUNDLE_BYTES = 1000 * MB;
@@ -34,10 +35,9 @@ export async function buildApp({ dataDir, sampleDir, fontsDir, web }: AppOptions
   await mkdir(path.join(dataDir, 'revisions'), { recursive: true });
   // Left behind if the power went out during an import.
   await rm(path.join(dataDir, 'tmp'), { recursive: true, force: true });
-  if (!existsSync(projectFile)) {
-    await cp(path.join(sampleDir, 'assets'), path.join(dataDir, 'assets'), { recursive: true });
-    await cp(path.join(sampleDir, 'project.json'), projectFile);
-  }
+  // Added to older data folders too, as the built-in templates use the placeholder picture.
+  await cp(path.join(sampleDir, 'assets'), path.join(dataDir, 'assets'), { recursive: true, force: false });
+  if (!existsSync(projectFile)) await cp(path.join(sampleDir, 'project.json'), projectFile);
 
   const app = Fastify({ bodyLimit: 10 * MB });
   app.setErrorHandler((error: Error & { statusCode?: number }, _request, reply) => {
@@ -100,6 +100,13 @@ export async function buildApp({ dataDir, sampleDir, fontsDir, web }: AppOptions
   app.post('/api/videos', { bodyLimit: MAX_VIDEO_BYTES }, async (request) => {
     if (!(request.body instanceof Readable)) throw new InputError('Send a video file.');
     return withUpload(dataDir, request.body, MAX_VIDEO_BYTES, async (file) => ({ src: await storeVideo(dataDir, file, await checkVideo(file)) }));
+  });
+
+  app.get('/api/templates', () => listTemplates(dataDir));
+  app.post('/api/templates', (request) => saveTemplate(dataDir, request.body));
+  app.delete('/api/templates/:id', async (request) => {
+    await deleteTemplate(dataDir, (request.params as { id: string }).id);
+    return { ok: true };
   });
 
   app.post('/api/publish', async (request) => {

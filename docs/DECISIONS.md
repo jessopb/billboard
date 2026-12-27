@@ -35,6 +35,7 @@ Status: **proposed** (not yet used in code), **accepted**, or **superseded**.
 | 27 | Videos are checked for format but not converted: MP4 with H.264, VP9 or AV1, or WebM, up to 200 MB | Converting would need FFmpeg and a lot of processor time on the NUC | accepted |
 | 28 | Studio's interface is our own: things to add are in the top bar, slides on the left, and settings for the selected element or the slide on the right. Icons come from Lucide, bundled | GrapesJS's own panels are made for web pages. One place per job is easier to learn | accepted |
 | 29 | Background colour and picture belong to the slide in our own model, like the video. A slide has a picture or a video, not both | One place for all backgrounds, checked by the shared schema | accepted |
+| 30 | A template is a one-slide project, and using one makes a copy with no link back | The existing checks apply as they are, and changing a template can never change a slide or what is playing | accepted |
 
 ### Consequences to watch
 

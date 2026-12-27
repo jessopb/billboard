@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Project, Slide, SlideContent } from '@billboard/schema';
+import type { Project, Slide, SlideContent, Template } from '@billboard/schema';
 import { buildSlideDocument } from '@billboard/renderer';
-import { exportBundle, importBundle, loadProject, publish, saveProject, uploadImage, uploadVideo } from './api.ts';
+import { exportBundle, importBundle, loadProject, publish, saveProject, saveTemplate, uploadImage, uploadVideo } from './api.ts';
 import { createSlideEditor, type EditorState, type SlideEditor } from './editor/index.ts';
+import { Gallery } from './Gallery.tsx';
 import { Inspector } from './Inspector.tsx';
 import { Preview } from './Preview.tsx';
 import { Slides } from './Slides.tsx';
@@ -19,6 +20,7 @@ export function App() {
   const { status, fail, busy, edited, run } = useTask();
   const [preview, setPreview] = useState<{ html: string; videoUrl?: string } | null>(null);
   const [contents, setContents] = useState<ReadonlyMap<string, SlideContent>>(new Map());
+  const [choosing, setChoosing] = useState(false);
   const openIndex = slides.findIndex((slide) => slide.id === openId);
   const openedSlide = slides[openIndex];
   const videoUrl = openedSlide?.backgroundVideo;
@@ -137,14 +139,30 @@ export function App() {
     setSlides((all) => all.map((slide) => (slide.id === openId ? { ...slide, ...changes } : slide)));
     edited();
   };
-  const addSlide = () => {
-    const id = editor.current!.addSlide();
-    setSlides([...slides, { id, name: `Slide ${slides.length + 1}`, durationMs: 8000 }]);
+  const addSlide = (template?: Template) => {
+    setChoosing(false);
+    const id = editor.current!.addSlide(template?.project.editorDocument);
+    setSlides((all) => [...all, { durationMs: 8000, ...template?.project.slides[0], id, name: template?.name ?? `Slide ${all.length + 1}` }]);
     setOpenId(id);
   };
+  const keepAsTemplate = async () => {
+    const name = prompt('Name this template', openedSlide!.name)?.trim();
+    if (!name) return;
+    await editor.current?.finishEditing();
+    await run({ doing: 'Saving the template…', failed: 'Template not saved' }, async () => {
+      const content = editor.current!.exportSlides().find(({ id }) => id === openId)!;
+      await saveTemplate({ name, content, project: { ...project!, title: name, slides: [openedSlide!], editorDocument: editor.current!.getSlide(openId) } });
+      setChoosing(true);
+    });
+  };
+  const replaceImage = (file: File) =>
+    run({ doing: 'Uploading…', failed: 'Picture not replaced' }, async () => {
+      const { src } = await uploadImage(file);
+      editor.current?.replaceImage(src);
+    });
   const duplicateSlide = async () => {
     await editor.current?.finishEditing();
-    const id = editor.current!.duplicateSlide(openId);
+    const id = editor.current!.addSlide(editor.current!.getSlide(openId));
     setSlides((all) => all.flatMap((slide) => (slide.id === openId ? [slide, { ...slide, id, name: `${slide.name} copy` }] : [slide])));
     setOpenId(id);
   };
@@ -177,7 +195,7 @@ export function App() {
         canvas={project?.canvas ?? DEFAULT_CANVAS}
         {...{ slides, contents, openId }}
         onOpen={openSlide}
-        onAdd={addSlide}
+        onAdd={() => setChoosing(true)}
         onDuplicate={duplicateSlide}
         onRemove={removeSlide}
         onChange={(changed) => {
@@ -188,7 +206,8 @@ export function App() {
       <main>
         <div ref={container} />
       </main>
-      <Inspector {...{ state, editor, busy }} slide={project ? openedSlide : undefined} number={openIndex + 1} onSlide={changeSlide} onVideo={addVideo} onBackgroundImage={addBackgroundImage} />
+      <Inspector {...{ state, editor, busy }} slide={project ? openedSlide : undefined} number={openIndex + 1} onSlide={changeSlide} onVideo={addVideo} onBackgroundImage={addBackgroundImage} onReplaceImage={replaceImage} onKeep={keepAsTemplate} />
+      {choosing && project && <Gallery canvas={project.canvas} onChoose={addSlide} onClose={() => setChoosing(false)} />}
       {preview && project && <Preview {...preview} canvas={project.canvas} onClose={() => setPreview(null)} />}
     </div>
   );

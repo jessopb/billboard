@@ -46,6 +46,15 @@ export type Project = z.infer<typeof projectSchema>;
 /** One slide's playback markup, as produced by the editor. No editor-specific data. */
 export const slideContentSchema = z.object({ id: z.string().min(1), html: z.string(), css: z.string() });
 
+/** A slide to start new ones from. Kept as a one-slide project, so the same checks apply. */
+export const templateSchema = z.object({
+  id: z.uuid(),
+  name: z.string().trim().min(1).max(60),
+  project: projectSchema.refine((project) => project.slides.length === 1, 'A template has exactly one slide'),
+  /** For showing the template without opening it in the editor. */
+  content: slideContentSchema,
+});
+
 /** Describes one immutable published revision. Paths are relative to the revision folder. */
 export const manifestSchema = z.object({
   schemaVersion: z.literal(1),
@@ -60,4 +69,5 @@ export const manifestSchema = z.object({
 });
 
 export type SlideContent = z.infer<typeof slideContentSchema>;
+export type Template = z.infer<typeof templateSchema>;
 export type Manifest = z.infer<typeof manifestSchema>;
