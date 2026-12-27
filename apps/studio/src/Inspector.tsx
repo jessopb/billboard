@@ -1,6 +1,6 @@
 import type { ReactNode, RefObject } from 'react';
 import {
-  AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Bold, ChevronLeft, Image, Shapes, Trash2, Type, Video,
+  AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Bold, ChevronLeft, Copy, Image, LayoutTemplate, Shapes, Trash2, Type, Video,
 } from 'lucide-react';
 import { FONT_FAMILIES } from '@billboard/fonts';
 import type { Slide } from '@billboard/schema';
@@ -28,13 +28,16 @@ interface Props {
   onSlide(changes: Partial<Slide>): void;
   onVideo(file: File): void;
   onBackgroundImage(file: File): void;
+  onReplaceImage(file: File): void;
+  /** Saves the open slide as a template. */
+  onKeep(): void;
 }
 
 /** Settings for whatever is being worked on: the selected element, or else the slide. */
-export function Inspector({ state: { selected, layers }, editor, slide, number, busy, onSlide, onVideo, onBackgroundImage }: Props) {
+export function Inspector({ state: { selected, layers }, editor, slide, number, busy, onSlide, onVideo, onBackgroundImage, onReplaceImage, onKeep }: Props) {
   return (
     <aside>
-      {selected ? <ElementSettings selected={selected} editor={editor} /> : slide && <SlideSettings key={slide.id} {...{ slide, number, busy, onSlide, onVideo, onBackgroundImage }} />}
+      {selected ? <ElementSettings {...{ selected, editor, busy, onReplaceImage }} /> : slide && <SlideSettings key={slide.id} {...{ slide, number, busy, onSlide, onVideo, onBackgroundImage, onKeep }} />}
       <section aria-label="Layers">
         <h2>Layers</h2>
         {layers.length === 0 && <p>This slide is empty. Add text, a picture or a shape from the top bar.</p>}
@@ -50,7 +53,7 @@ export function Inspector({ state: { selected, layers }, editor, slide, number, 
   );
 }
 
-function SlideSettings({ slide, number, busy, onSlide, onVideo, onBackgroundImage }: Omit<Props, 'state' | 'editor' | 'slide'> & { slide: Slide }) {
+function SlideSettings({ slide, number, busy, onSlide, onVideo, onBackgroundImage, onKeep }: Omit<Props, 'state' | 'editor' | 'slide' | 'onReplaceImage'> & { slide: Slide }) {
   const { backgroundColor = '#ffffff', backgroundImage, backgroundVideo } = slide;
   return (
     <section aria-label="Slide settings">
@@ -72,11 +75,12 @@ function SlideSettings({ slide, number, busy, onSlide, onVideo, onBackgroundImag
       </div>
       {backgroundVideo && <p>Plays without sound behind everything.</p>}
       {(backgroundImage || backgroundVideo) && <p>A full-size shape or picture on the slide will hide it.</p>}
+      <button disabled={busy} onClick={onKeep}><LayoutTemplate />Save as template</button>
     </section>
   );
 }
 
-function ElementSettings({ selected, editor }: { selected: SelectedElement; editor: RefObject<SlideEditor | null> }) {
+function ElementSettings({ selected, editor, busy, onReplaceImage }: Pick<Props, 'editor' | 'busy' | 'onReplaceImage'> & { selected: SelectedElement }) {
   const set = (name: StyleName, value: string) => editor.current?.setStyle(name, value);
   const colour = (label: string, name: StyleName, value: string) => (
     <label className="colour">{label}<input type="color" value={value} onChange={(e) => set(name, e.target.value)} /><code>{value}</code></label>
@@ -87,6 +91,7 @@ function ElementSettings({ selected, editor }: { selected: SelectedElement; edit
       <div className="heading">
         {ICONS[selected.kind]}
         <h2>{selected.label}</h2>
+        <button className="quiet icon" aria-label="Duplicate" title="Duplicate (Ctrl+D)" onClick={() => editor.current?.duplicate()}><Copy /></button>
         <button className="quiet icon" aria-label="Delete" title="Delete (Del)" onClick={() => editor.current?.remove()}><Trash2 /></button>
       </div>
 
@@ -112,6 +117,9 @@ function ElementSettings({ selected, editor }: { selected: SelectedElement; edit
           </div>
           {colour('Colour', 'color', selected.color || '#111111')}
         </>
+      )}
+      {selected.kind === 'image' && (
+        <FileButton label="Replace picture" inputLabel="Replacement picture file" accept={IMAGE_TYPES} disabled={busy} onFile={onReplaceImage}><Image />Replace picture</FileButton>
       )}
       {selected.kind === 'shape' && (
         <>

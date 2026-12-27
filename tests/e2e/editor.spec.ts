@@ -7,6 +7,11 @@ const sample = readFileSync('fixtures/sample/project.json', 'utf8');
 const FRAME = 'main iframe.gjs-frame';
 const slide = (page: Page) => page.frameLocator(FRAME);
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+/** Adds an empty slide through the gallery. */
+const addBlank = async (page: Page) => {
+  await button(page, 'Add slide').click();
+  await button(page, 'Blank').click();
+};
 
 /** Position and size in slide pixels. */
 const box = (page: Page, selector: string) =>
@@ -269,4 +274,36 @@ test('the right panel follows the selection, and thumbnails follow the slide', a
   await expect(element).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(settings).toBeVisible();
+});
+
+test('elements can be duplicated, and copied to another slide', async ({ page }) => {
+  await open(page);
+  const count = () => page.getByRole('region', { name: 'Layers' }).getByRole('button').count();
+  const position = async () => [await page.getByLabel('X', { exact: true }).inputValue(), await page.getByLabel('Y', { exact: true }).inputValue()];
+  await button(page, 'Welcome to the store').click();
+  await button(page, 'Duplicate').click();
+  await expect.poll(count).toBe(5);
+  await expect.poll(position).toEqual(['180', '340']);
+  await expect(page.getByLabel('Font size')).toHaveValue('130');
+  // The copy is separate from the original.
+  await page.getByLabel('Font size').fill('50');
+  await expect.poll(() => slide(page).locator('#headline').evaluate((el) => getComputedStyle(el).fontSize)).toBe('130px');
+  await button(page, 'Undo').click();
+  await button(page, 'Undo').click();
+  await expect.poll(count).toBe(4);
+
+  await slide(page).locator('#headline').click();
+  await page.keyboard.press('Control+C');
+  await page.keyboard.press('Control+V');
+  await expect.poll(count).toBe(5);
+  await expect.poll(position).toEqual(['180', '340']);
+  await page.keyboard.press('Control+D');
+  await expect.poll(count).toBe(6);
+  await addBlank(page);
+  await expect.poll(count).toBe(0);
+  await page.keyboard.press('Control+V');
+  await expect.poll(count).toBe(1);
+  // On another slide it keeps its place.
+  await expect.poll(position).toEqual(['140', '300']);
+  await expect.poll(() => layers(page)).toEqual(['Welcome to the store']);
 });

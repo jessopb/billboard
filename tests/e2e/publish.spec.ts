@@ -8,6 +8,11 @@ import { PNG } from 'pngjs';
 test.describe.configure({ mode: 'serial' });
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+/** Adds an empty slide through the gallery. */
+const addBlank = async (page: Page) => {
+  await button(page, 'Add slide').click();
+  await button(page, 'Blank').click();
+};
 
 function solidPng(red: number, green: number, blue: number): Buffer {
   const png = new PNG({ width: 400, height: 200 });
@@ -53,7 +58,7 @@ test('upload → edit → publish → loop → offline → publish again', async
 
   await page.goto('/');
   await setSeconds(page, 1);
-  await button(page, 'Add slide').click();
+  await addBlank(page);
   await setSeconds(page, 1);
   await page.getByLabel('Image file').setInputFiles({ name: 'red.png', mimeType: 'image/png', buffer: solidPng(255, 0, 0) });
   await expect(page.getByLabel('Width', { exact: true })).toHaveValue('400');
@@ -118,7 +123,7 @@ test('an exported presentation imports as a new draft', async ({ page }) => {
   const file = await (await downloading).path();
   expect(Object.keys(unzipSync(readFileSync(file)))).toContain('project.json');
 
-  await button(page, 'Add slide').click();
+  await addBlank(page);
   await expect(layers).toHaveCount(0);
   await page.getByLabel('Presentation file').setInputFiles({ name: 'sample.zip', mimeType: 'application/zip', buffer: readFileSync(file) });
   await expect(page.getByRole('status')).toHaveText(/^Imported/);
@@ -284,7 +289,7 @@ test('a background video plays behind the slide, on screen only, and offline', a
     return green! > 200 && red! < 60 && blue! < 60;
   };
 
-  await button(page, 'Add slide').click();
+  await addBlank(page);
   await setSeconds(page, 2);
   await page.getByLabel('Video file', { exact: true }).setInputFiles({ name: 'bad.mp4', mimeType: 'video/mp4', buffer: Buffer.from('nope') });
   await expect(page.getByRole('status')).toHaveText(/^Video not added: This browser can't play/);
@@ -331,7 +336,7 @@ test('a background video plays behind the slide, on screen only, and offline', a
 
 test('a slide can have a background colour or picture, on the Player too', async ({ page, context }) => {
   await page.goto('/');
-  await button(page, 'Add slide').click();
+  await addBlank(page);
   await setSeconds(page, 60);
   await page.getByLabel(/^Colour/).fill('#00ff00');
   const root = page.frameLocator('main iframe.gjs-frame').locator('.slide-root');
@@ -349,4 +354,99 @@ test('a slide can have a background colour or picture, on the Player too', async
   await expect.poll(() => centreColour(player), { timeout: 15_000 }).toEqual([255, 0, 0]);
   await button(page, 'Remove picture').click();
   await expect(root).toHaveCSS('background-image', 'none');
+});
+
+test('a duplicated slide looks the same, is separate, and slides can be dragged into order', async ({ page }) => {
+  await page.goto('/');
+  const slides = page.getByRole('navigation', { name: 'Slides' }).getByRole('listitem');
+  const names = () => slides.getByRole('button').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label')!.replace(/^\d+\. /, '')));
+  const frame = page.frameLocator('main iframe.gjs-frame');
+  const picture = async () => (await page.screenshot({ clip: (await page.locator('main').boundingBox())! })).toString('base64');
+  await addBlank(page);
+  await setSeconds(page, 33);
+  await page.getByLabel(/^Colour/).fill('#336699');
+  await button(page, 'Add text').click();
+  await page.getByRole('combobox', { name: /^Font/ }).selectOption('Oswald');
+  await button(page, 'Add shape').click();
+  await button(page, 'Slide settings').click();
+  await page.mouse.move(2, 2);
+  await expect.poll(async () => (await names()).length).toBeGreaterThan(1);
+  const before = await names();
+  const original = await picture();
+
+  await button(page, 'Duplicate slide').click();
+  await expect(slides).toHaveCount(before.length + 1);
+  await expect(page.getByLabel('Seconds on screen')).toHaveValue('33');
+  await page.mouse.move(2, 2);
+  await expect.poll(picture).toBe(original);
+
+  // Changing the copy leaves the original alone.
+  await button(page, 'Shape').click();
+  await button(page, 'Delete').click();
+  await expect(frame.locator('.slide-root > *')).toHaveCount(1);
+  await slides.nth(before.length - 1).getByRole('button').click();
+  await expect(frame.locator('.slide-root > *')).toHaveCount(2);
+
+  const last = (await names()).at(-1)!;
+  await slides.last().dragTo(slides.first(), { targetPosition: { x: 60, y: 5 } });
+  await expect.poll(names).toEqual([last, ...before]);
+  await button(page, 'Publish').click();
+  await expect(page.getByRole('status')).toHaveText('Published');
+  await page.reload();
+  await expect.poll(names).toEqual([last, ...before]);
+});
+
+test('templates: start from a built-in one, change its picture, and keep it as your own', async ({ page, context }) => {
+  await page.goto('/');
+  const frame = page.frameLocator('main iframe.gjs-frame');
+  const gallery = page.getByRole('dialog', { name: 'Add a slide' });
+  await button(page, 'Add slide').click();
+  await gallery.getByRole('button', { name: 'Product and price' }).click();
+  await expect(gallery).toHaveCount(0);
+  await expect(frame.locator('.slide-root > *')).toHaveCount(4);
+  await expect(page.getByLabel(/^Colour/)).toHaveValue('#fff6e9');
+  await setSeconds(page, 61);
+
+  await button(page, 'Image').click();
+  await page.getByLabel('Replacement picture file').setInputFiles({ name: 'red.png', mimeType: 'image/png', buffer: solidPng(255, 0, 0) });
+  const picture = frame.locator('img');
+  await expect(picture).toHaveAttribute('src', /assets\/[0-9a-f]{64}\.png/);
+  expect(await picture.evaluate((el: HTMLElement) => [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight])).toEqual([0, 0, 960, 1080]);
+  await button(page, 'Slide settings').click();
+
+  page.once('dialog', (dialog) => dialog.accept('Weekly <offer>'));
+  await button(page, 'Save as template').click();
+  await expect(gallery.getByRole('button', { name: 'Weekly <offer>', exact: true })).toBeVisible();
+  await button(page, 'Close').click();
+
+  // Still there after a reload, and a copy of it can be published.
+  await button(page, 'Save').click();
+  await expect(page.getByRole('status')).toHaveText('Saved');
+  await page.reload();
+  await button(page, 'Add slide').click();
+  await gallery.getByRole('button', { name: 'Weekly <offer>', exact: true }).click();
+  await expect(picture).toHaveAttribute('src', /assets\/[0-9a-f]{64}\.png/);
+  await expect(page.getByLabel('Seconds on screen')).toHaveValue('61');
+  await button(page, 'Publish').click();
+  await expect(page.getByRole('status')).toHaveText('Published');
+  const { manifest } = await (await context.request.get('/api/active')).json();
+  const html = await (await context.request.get(`/revisions/${manifest.revisionId}/${manifest.slides.at(-1).path}`)).text();
+  expect(html).toContain('Product name');
+  expect(html).not.toContain('placeholder');
+
+  // Lists keep their lines when edited.
+  await button(page, 'Add slide').click();
+  await gallery.getByRole('button', { name: 'Opening hours' }).click();
+  await page.getByRole('region', { name: 'Layers' }).getByRole('button').nth(1).click();
+  const days = frame.locator('.slide-root > *').nth(2);
+  await days.dblclick();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' too');
+  await button(page, 'Slide settings').click();
+  await expect.poll(() => days.innerText()).toBe('Monday to Friday\nSaturday\nSunday too');
+
+  await button(page, 'Add slide').click();
+  page.once('dialog', (dialog) => dialog.accept());
+  await button(page, 'Delete template Weekly <offer>').click();
+  await expect(gallery.getByRole('button', { name: 'Weekly <offer>', exact: true })).toHaveCount(0);
 });
