@@ -6,20 +6,19 @@ import { createSlideEditor, type EditorState, type SlideEditor } from './editor/
 import { Inspector } from './Inspector.tsx';
 import { Preview } from './Preview.tsx';
 import { Slides } from './Slides.tsx';
+import { useTask } from './useTask.ts';
 
 export function App() {
   const [project, setProject] = useState<Project | null>(null);
   const [slides, setSlides] = useState<Slide[]>([]);
   const [openId, setOpenId] = useState('');
   const [state, setState] = useState<EditorState>({ layers: [], selected: null });
-  const [status, setStatus] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { status, setStatus, busy, edited, run } = useTask();
   const [preview, setPreview] = useState<string | null>(null);
   const container = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const bundlePicker = useRef<HTMLInputElement>(null);
   const editor = useRef<SlideEditor | null>(null);
-  const edited = useCallback(() => setStatus('Unsaved changes'), []);
 
   const show = useCallback((loaded: Project) => {
     setSlides(loaded.slides);
@@ -32,60 +31,66 @@ export function App() {
       show,
       (error: Error) => setStatus(`Could not open the project: ${error.message}`),
     );
-  }, [show]);
+  }, [show, setStatus]);
 
   useEffect(() => {
     if (!project || !container.current) return;
-    const instance = createSlideEditor({
-      container: container.current,
-      canvas: project.canvas,
-      document: project.editorDocument,
-      onState: setState,
-      onEdit: edited,
-    });
+    let instance: SlideEditor;
+    try {
+      instance = createSlideEditor({
+        container: container.current,
+        canvas: project.canvas,
+        document: project.editorDocument,
+        onState: setState,
+        onEdit: edited,
+      });
+    } catch (error) {
+      // Leaves Import available, so a draft that can't be opened can still be replaced.
+      setStatus(`Could not open the project: ${(error as Error).message}`);
+      setProject(null);
+      return;
+    }
     editor.current = instance;
     return () => {
       editor.current = null;
       instance.destroy();
     };
-  }, [project, edited]);
-
-  /** Runs one task at a time and shows how it went. */
-  const run = async (doing: string, done: string, failed: string, task: () => Promise<unknown>) => {
-    setBusy(true);
-    setStatus(doing);
-    try {
-      await task();
-      setStatus(done);
-    } catch (error) {
-      setStatus(`${failed}: ${(error as Error).message}`);
-    } finally {
-      setBusy(false);
-    }
-  };
+  }, [project, edited, setStatus]);
 
   const currentProject = (): Project => ({ ...project!, slides, editorDocument: editor.current!.getDocument() });
-  const save = () => run('Saving…', 'Saved', 'Not saved', () => saveProject(currentProject()));
-  const saveAndPublish = () =>
-    run('Publishing…', 'Published', 'Not published', async () => {
+  const save = async () => {
+    await editor.current?.finishEditing();
+    await run({ doing: 'Saving…', done: 'Saved', failed: 'Not saved' }, () => saveProject(currentProject()));
+  };
+  const saveAndPublish = async () => {
+    await editor.current?.finishEditing();
+    await run({ doing: 'Publishing…', done: 'Published', failed: 'Not published' }, async () => {
+      // Take both before waiting, so the saved draft and the published slides always match.
       const saved = currentProject();
+      const contents = editor.current!.exportSlides();
       await saveProject(saved);
-      await publish(saved, editor.current!.exportSlides());
+      await publish(saved, contents);
     });
+  };
   const addImage = (file: File) =>
-    run('Uploading…', 'Unsaved changes', 'Image not added', async () => editor.current?.addImage(await uploadImage(file)));
+    run({ doing: 'Uploading…', failed: 'Image not added' }, async () => {
+      const image = await uploadImage(file);
+      editor.current?.addImage(image);
+    });
 
-  const exportPublished = () => run('Exporting…', 'Exported the published version', 'Not exported', exportBundle);
+  const exportPublished = () => run({ doing: 'Exporting…', done: 'Exported the published version', failed: 'Not exported' }, exportBundle);
   const importFile = (file: File) => {
     if (!confirm(`Replace the slides in Studio with "${file.name}"?\n\nThe current ones are backed up. The player keeps showing what it has until you publish.`)) return;
-    void run('Importing…', 'Imported. Publish to show it on the player.', 'Not imported', async () => {
+    void run({ doing: 'Importing…', done: 'Imported. Publish to show it on the player', failed: 'Not imported' }, async () => {
       // Save first, so the backup includes the latest edits.
-      await saveProject(currentProject());
+      await editor.current?.finishEditing();
+      if (project) await saveProject(currentProject());
       show(await importBundle(file));
     });
   };
 
-  const openPreview = () => {
+  const openPreview = async () => {
+    await editor.current?.finishEditing();
     const slide = editor.current?.exportSlides().find(({ id }) => id === openId);
     if (slide && project) setPreview(buildSlideDocument(slide, project.canvas));
   };
@@ -140,6 +145,7 @@ export function App() {
         <button disabled={busy || !project} className="primary" onClick={saveAndPublish}>Publish</button>
       </header>
       <Slides
+        disabled={!project}
         slides={slides}
         openId={openId}
         onOpen={openSlide}
@@ -151,7 +157,7 @@ export function App() {
         }}
       >
         <section aria-label="File">
-          <button disabled={busy || !project} onClick={() => bundlePicker.current?.click()}>Import…</button>
+          <button disabled={busy} onClick={() => bundlePicker.current?.click()}>Import…</button>
           <button disabled={busy || !project} onClick={exportPublished}>Export published</button>
           <input
             ref={bundlePicker}

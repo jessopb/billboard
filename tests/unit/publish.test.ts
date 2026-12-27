@@ -2,6 +2,7 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import sharp from 'sharp';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { buildApp } from '../../apps/api/src/app.ts';
 
@@ -19,8 +20,11 @@ afterEach(async () => {
 const png = await readFile('fixtures/sample/assets/sample.png');
 const upload = (payload: Buffer) => app.inject({ method: 'POST', url: '/api/assets', headers: { 'content-type': 'image/png' }, payload });
 const active = async () => (await app.inject('/api/active')).json().manifest;
-const publish = async (html: string) => {
-  const project = (await app.inject('/api/project')).json();
+/** The sample project with a different picture. */
+const projectWith = async (src: string) =>
+  JSON.parse((await app.inject('/api/project')).payload.replaceAll('assets/sample.png', src));
+const publish = async (html: string, src = 'assets/sample.png') => {
+  const project = await projectWith(src);
   return app.inject({ method: 'POST', url: '/api/publish', payload: { project, slides: [{ id: 'slide-1', html, css: '' }] } });
 };
 
@@ -38,7 +42,7 @@ test('refuses a file that only claims to be an image', async () => {
 test('a revision holds everything it needs, with correct checksums', async () => {
   expect(await active()).toBeNull();
   const { src } = (await upload(png)).json();
-  const { revisionId } = (await publish(`<img src="${src}">`)).json();
+  const { revisionId } = (await publish(`<img src="${src}">`, src)).json();
   const manifest = await active();
   expect(manifest.revisionId).toBe(revisionId);
   expect(manifest.files.map((file: { path: string }) => file.path)).toEqual(['slides/001.html', src, 'project.json']);
@@ -62,9 +66,38 @@ test('saving a draft or publishing again never changes an older revision', async
 
 test('a failed publish leaves the active revision alone and cleans up', async () => {
   const { revisionId } = (await publish('good')).json();
-  for (const bad of ['<img src="https://example.com/a.png">', '<img src=//example.com/a.png>', '<img src="assets/missing.png">']) {
-    expect((await publish(bad)).statusCode, bad).toBe(400);
+  for (const bad of ['https://example.com/a.png', '//example.com/a.png', '&#104;ttps://example.com/a.png', 'assets/../active.json', 'assets/missing.png']) {
+    expect((await publish('x', bad)).statusCode, bad).toBe(400);
   }
   expect((await active()).revisionId).toBe(revisionId);
   expect(await readdir(path.join(dataDir, 'revisions'))).toEqual([revisionId]);
+});
+
+test('ordinary words that look like files or links can be published', async () => {
+  expect((await publish('<div>See assets/menu.png, or src=//shop</div>')).statusCode).toBe(200);
+});
+
+test('refuses slides that are duplicated, missing or extra', async () => {
+  const project = await projectWith('assets/sample.png');
+  const slide = { id: 'slide-1', html: 'x', css: '' };
+  const attempt = async (payload: object) => (await app.inject({ method: 'POST', url: '/api/publish', payload })).statusCode;
+  expect(await attempt({ project: { ...project, slides: [...project.slides, ...project.slides] }, slides: [slide] })).toBe(400);
+  expect(await attempt({ project, slides: [slide, slide] })).toBe(400);
+  expect(await attempt({ project, slides: [] })).toBe(400);
+  expect(await attempt({ project, slides: [slide, { ...slide, id: 'other' }] })).toBe(400);
+  expect(await attempt({ project, slides: [slide] })).toBe(200);
+});
+
+test('accepts every supported image type and refuses damaged or huge ones', async () => {
+  const picture = () => sharp({ create: { width: 40, height: 30, channels: 3, background: 'red' } });
+  for (const [type, extension] of [['png', 'png'], ['jpeg', 'jpg'], ['webp', 'webp'], ['gif', 'gif']] as const) {
+    expect((await upload(await picture().toFormat(type).toBuffer())).json().src).toMatch(new RegExp(`\\.${extension}$`));
+  }
+  const cutOff = await upload(png.subarray(0, png.length / 2));
+  expect([cutOff.statusCode, cutOff.json().error]).toEqual([400, 'That image is damaged.']);
+  // Small files that claim 100 megapixels, or one extremely long side.
+  for (const [width, height] of [[10_000, 10_000], [20_000, 10]] as const) {
+    const huge = await sharp({ create: { width, height, channels: 3, background: 'red' } }).png().toBuffer();
+    expect((await upload(huge)).json().error).toMatch(/too large/);
+  }
 });

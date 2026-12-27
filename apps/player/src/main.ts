@@ -17,7 +17,9 @@ function scale({ manifest, frames }: Show): void {
 /** Loads every slide up front and keeps it, so playback never needs the network again. */
 async function load(manifest: Manifest): Promise<Show> {
   const base = `/revisions/${manifest.revisionId}/`;
-  const responses = await Promise.all(manifest.files.map((file) => fetch(base + file.path)));
+  // Everything except the editable project, which playback doesn't use.
+  const files = manifest.files.filter((file) => file.path !== 'project.json');
+  const responses = await Promise.all(files.map((file) => fetch(base + file.path)));
   if (responses.some((response) => !response.ok)) throw new Error('The revision is incomplete');
   const frames = manifest.slides.map((slide) => {
     const frame = document.createElement('iframe');

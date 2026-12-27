@@ -1,8 +1,9 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { strToU8, unzipSync, zipSync } from 'fflate';
+import sharp from 'sharp';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { buildApp } from '../../apps/api/src/app.ts';
 
@@ -24,7 +25,7 @@ const send = (zip: Uint8Array, on = app) =>
   on.inject({ method: 'POST', url: '/api/import', headers: { 'content-type': 'application/zip' }, payload: Buffer.from(zip) });
 
 /** Changes files and keeps the manifest's checksums honest, as a careful attacker would. */
-function rebuild(change: (files: Files, manifest: any) => void): Uint8Array {
+function rebuild(change: (files: Files, manifest: any) => void, level: 0 | 6 = 6): Uint8Array {
   const files = { ...good };
   const manifest = JSON.parse(Buffer.from(files['manifest.json']!).toString());
   change(files, manifest);
@@ -32,7 +33,7 @@ function rebuild(change: (files: Files, manifest: any) => void): Uint8Array {
     if (files[file.path]) file.sha256 = createHash('sha256').update(files[file.path]!).digest('hex');
   }
   files['manifest.json'] = strToU8(JSON.stringify(manifest));
-  return zipSync(files);
+  return zipSync(files, { level });
 }
 
 beforeEach(async () => {
@@ -89,13 +90,62 @@ function claimSize(zip: Uint8Array, name: string, size: number): Uint8Array {
   throw new Error(`${name} is not in the ZIP`);
 }
 
+/** Changes the editable project inside the bundle. */
+const withProject = (change: (project: any) => void) =>
+  rebuild((files) => {
+    const edited = JSON.parse(Buffer.from(files['project.json']!).toString());
+    change(edited);
+    files['project.json'] = strToU8(JSON.stringify(edited));
+  });
+const root = (project: any) => project.editorDocument.data.pages[0].frames[0].component;
+
 const text = (value: string) => strToU8(value);
+test('import changes image paths but never ordinary words', async () => {
+  const words = 'See assets/sample.png';
+  const zip = rebuild((files, manifest) => {
+    const edited = JSON.parse(Buffer.from(files['project.json']!).toString());
+    edited.title = edited.slides[0].name = manifest.title = words;
+    root(edited).components[2].components[0].content = words;
+    root(edited).components[1].attributes.alt = words;
+    files['project.json'] = strToU8(JSON.stringify(edited));
+  });
+  expect((await send(zip)).statusCode).toBe(200);
+  const imported = await project();
+  const [, image, headline] = root(imported).components;
+  expect([imported.title, imported.slides[0].name, headline.components[0].content, image.attributes.alt]).toEqual([words, words, words, words]);
+  expect(image.attributes.src).toMatch(/^assets\/[0-9a-f]{64}\.png$/);
+  expect((await app.inject(`/${image.attributes.src}`)).statusCode).toBe(200);
+});
+
+test('a large import leaves the API responsive and cleans up', async () => {
+  // Noise doesn't compress, so this is about 100 MB of real images.
+  const size = 2400;
+  const images = await Promise.all(
+    Array.from({ length: 6 }, () => sharp(randomBytes(size * size * 3), { raw: { width: size, height: size, channels: 3 } }).png({ compressionLevel: 0 }).toBuffer()),
+  );
+  const zip = rebuild((files, manifest) => images.forEach((image, i) => {
+    files[`assets/big${i}.png`] = image;
+    manifest.files.push({ path: `assets/big${i}.png`, sha256: '' });
+  }), 0);
+  let longest = 0;
+  let last = performance.now();
+  const timer = setInterval(() => {
+    longest = Math.max(longest, performance.now() - last);
+    last = performance.now();
+  }, 5);
+  const response = await send(zip);
+  clearInterval(timer);
+  expect(response.statusCode).toBe(200);
+  expect(longest).toBeLessThan(500);
+  expect(await readdir(path.join(dir, 'tmp'))).toEqual([]);
+}, 20_000);
+
 const damaged: [string, () => Uint8Array, RegExp][] = [
   ['not a ZIP', () => text('hello'), /not a readable ZIP/],
   ['a cut-off ZIP', () => zipSync(good).slice(0, 4000), /not a readable ZIP/],
-  ['a path outside the bundle', () => zipSync({ ...good, '../../evil.png': text('x') }), /unexpected/],
-  ['an absolute path', () => zipSync({ ...good, '/etc/evil': text('x') }), /unexpected/],
-  ['a Windows path', () => zipSync({ ...good, 'assets\\..\\evil.png': text('x') }), /unexpected/],
+  ['a path outside the bundle', () => zipSync({ ...good, '../../evil.png': text('x') }), /not a readable ZIP/],
+  ['an absolute path', () => zipSync({ ...good, '/etc/evil': text('x') }), /not a readable ZIP/],
+  ['a Windows path', () => zipSync({ ...good, 'assets\\..\\evil.png': text('x') }), /not a readable ZIP/],
   ['a script file', () => zipSync({ ...good, 'assets/evil.js': text('x') }), /unexpected/],
   ['an unlisted file', () => zipSync({ ...good, 'assets/extra.png': good['assets/sample.png']! }), /not listed/],
   ['a changed file', () => zipSync({ ...good, 'slides/001.html': text('changed') }), /damaged or was changed/],
@@ -103,11 +153,26 @@ const damaged: [string, () => Uint8Array, RegExp][] = [
   ['a missing manifest', () => zipSync({ 'project.json': good['project.json']! }), /not a Billboard presentation/],
   ['a newer format', () => rebuild((_files, manifest) => (manifest.schemaVersion = 2)), /newer version/],
   ['a negative duration', () => rebuild((_files, manifest) => (manifest.slides[0].durationMs = -1)), /not valid/],
-  ['a fake image', () => rebuild((files) => (files['assets/sample.png'] = text('<script>'))), /not a valid image/],
+  ['a fake image', () => rebuild((files) => (files['assets/sample.png'] = text('<script>'))), /not a PNG/],
+  ['a cut-off image', () => rebuild((files) => (files['assets/sample.png'] = files['assets/sample.png']!.slice(0, 5000))), /image is damaged/],
   ['a mismatched project', () => rebuild((_files, manifest) => (manifest.presentationId = 'other')), /do not match/],
+  ['another editor', () => withProject((p) => (p.editorDocument.engine = 'other')), /different editor/],
+  ['no slides in the editor data', () => withProject((p) => (p.editorDocument.data.pages = [])), /don't match/],
+  ['the wrong slide ID', () => withProject((p) => (p.editorDocument.data.pages[0].id = 'zzz')), /has no content/],
+  ['a script element', () => withProject((p) => root(p).components.push({ tagName: 'script', type: 'script', content: 'x' })), /unsupported element/],
+  ['a script setting', () => withProject((p) => (root(p).components[0].script = 'x')), /unsupported setting, "script"/],
+  ['an event handler', () => withProject((p) => (root(p).components[1].attributes.onerror = 'x')), /unsupported setting, "onerror"/],
+  ['raw HTML as content', () => withProject((p) => root(p).components.push({ type: 'slide-text', content: '<img src=x>' })), /unsupported markup/],
+  ['HTML in place of elements', () => withProject((p) => (root(p).components = '<img src=x>')), /malformed/],
+  ['a table inside text', () => withProject((p) => root(p).components[2].components.push({ type: 'table' })), /doesn't support \(table\)/],
+  ['very deep nesting', () => withProject((p) => { let at = root(p).components[2]; for (let i = 0; i < 60; i++) at.components = [at = { tagName: 'b' }]; }), /malformed/],
+  ['an image from another website', () => withProject((p) => (root(p).components[1].attributes.src = 'https://example.com/a.png')), /would not work offline/],
+  ['an image that is not included', () => withProject((p) => (root(p).components[1].attributes.src = 'assets/other.png')), /other\.png is missing/],
+  ['a style that loads a file', () => withProject((p) => (p.editorDocument.data.styles[0].style['background-image'] = 'url(//example.com/a.png)')), /unsupported value/],
+  ['a disguised style', () => withProject((p) => (p.editorDocument.data.styles[0].style.background = 'u\\72l(//example.com/a.png)')), /unsupported value/],
   ['a ZIP bomb', () => claimSize(zipSync(good), 'assets/sample.png', 600e6), /not a readable ZIP|too large/],
   ['thousands of files', () => zipSync(Object.fromEntries(Array.from({ length: 2001 }, (_, i) => [`assets/${i}.png`, text('x')]))), /too large/],
-  ['a file bigger than it claims', () => claimSize(zipSync(good), 'project.json', 10), /not a readable ZIP|damaged/],
+  ['a file bigger than it claims', () => claimSize(zipSync(good), 'project.json', 10), /not a readable ZIP|damaged|unexpected/],
 ];
 test.each(damaged)('refuses %s and changes nothing', async (_name, zip, message) => {
   const [before, assets] = [await project(), await readdir(path.join(dir, 'assets'))];

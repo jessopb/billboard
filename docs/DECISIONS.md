@@ -23,12 +23,17 @@ Status: **proposed** (not yet used in code), **accepted**, or **superseded**.
 | 15 | Publish also activates, for now | Quickest way to see a change on screen. CLAUDE.md treats them as separate steps, which 3.3 will restore | accepted |
 | 16 | Import opens a bundle as the editable draft; the operator then publishes it | Only one project exists so far, and an import should never change the screen by surprise. The bundle's ready-made slide pages are checked but not used; pull and managed modes will install them directly | accepted |
 | 17 | Studio has a strict Content Security Policy, in development too | The editor canvas shares Studio's origin, so scripts hidden in imported slides must be blocked there. It also blocks outside servers | accepted |
+| 18 | `packages/editor-document` checks the editor's saved data against a list of what our editor produces, at publish and import | The server can't treat the data as plain text: that broke on ordinary words and let unusable drafts in. Saving a draft stays lenient, so work is never lost | accepted |
+| 19 | Imports go to a temporary file and are read one image at a time (`yauzl`, `yazl`) | Keeps memory low and the API responsive on a small NUC | accepted |
+| 20 | Every image is fully decoded with `sharp` before it is stored; the limit is 60 megapixels | Catches damaged files before they reach a screen. `sharp` is a native module, so the NUC build must include the right version | accepted |
+| 21 | The Player's own port only reaches playback files | Limits what an exposed Player address can do | accepted |
 
 ### Consequences to watch
 
 - **#7:** Works well, after fixing three GrapesJS 0.23 behaviours in the editor folder: the first click after a drag was ignored, snapping missed its guide unless zoom was 100%, and the slide size animated on load. The first two fixes rely on GrapesJS internals, so rerun `npm run test:e2e` after upgrading it.
 - **#7:** GrapesJS drags only one element at a time in this mode, so multi-selection is off for now.
 - **Offline:** GrapesJS by default sends telemetry and loads an icon font from a CDN. Both are switched off.
+- **No login:** Studio's address can edit and publish. Add authentication at the API before any network exposure beyond a trusted proxy.
 - **Fonts:** Slides use the system's Arial or Liberation Sans, so text could wrap differently on a NUC with other fonts. Fonts must be bundled before installing on a NUC.
 - **#8:** A sandboxed iframe has an opaque origin. Images load normally (verified); bundled fonts will need CORS headers from the local service.
 

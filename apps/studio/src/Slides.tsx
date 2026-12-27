@@ -3,6 +3,7 @@ import type { Slide } from '@billboard/schema';
 import { NumberField } from './NumberField.tsx';
 
 interface Props {
+  disabled: boolean;
   slides: Slide[];
   openId: string;
   onOpen(id: string): void;
@@ -12,7 +13,7 @@ interface Props {
   children?: ReactNode;
 }
 
-export function Slides({ slides, openId, onOpen, onAdd, onRemove, onChange, children }: Props) {
+export function Slides({ disabled, slides, openId, onOpen, onAdd, onRemove, onChange, children }: Props) {
   const index = slides.findIndex((slide) => slide.id === openId);
   const open = slides[index];
   const move = (by: number) => {
@@ -30,8 +31,8 @@ export function Slides({ slides, openId, onOpen, onAdd, onRemove, onChange, chil
           </li>
         ))}
       </ol>
-      <button onClick={onAdd}>Add slide</button>
-      {open && (
+      <button disabled={disabled} onClick={onAdd}>Add slide</button>
+      {open && !disabled && (
         <section aria-label="Open slide">
           <NumberField
             key={open.id}

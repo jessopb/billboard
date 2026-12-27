@@ -15,7 +15,8 @@ The whole path works in development: edit, upload images, publish, loop in the P
 - **Offline first.** Studio, Player and the local API never need an external host at runtime: no CDNs, remote fonts or telemetry. This includes GrapesJS defaults, which can pull in remote assets.
 - **Player stays small.** `apps/player` and `packages/renderer` must never import GrapesJS or Studio code.
 - **One renderer.** Studio preview and Player both render through `packages/renderer`. Fix visual differences there, not in either app.
-- **GrapesJS stays in `apps/studio/src/editor/`.** Everything else uses the `SlideEditor` interface there and treats `editorDocument.data` as opaque. A unit test enforces this.
+- **GrapesJS stays in `apps/studio/src/editor/`.** Everything else uses the `SlideEditor` interface there. Only `packages/editor-document` may read the saved document's layout, to check it and to find or rename images; it never imports GrapesJS. A unit test enforces this.
+- **New element types or text formatting must also be allowed in `packages/editor-document`**, or publishing and importing will refuse them.
 - **Published revisions are immutable.** Saving a draft never changes what is playing. Publishing creates a new revision; activating one is a separate step.
 - **Slide HTML is untrusted.** Render it only in a sandboxed iframe with a restrictive CSP and no scripts. Validate every bundle import (schema, paths, checksums, size limits). Keep Studio's Content Security Policy strict: it is what stops scripts hidden in imported editor data.
 - **Shared types live in `packages/schema`.** Validate at each boundary: API input, bundle import, reading from disk.

@@ -17,10 +17,13 @@ export const projectSchema = z.object({
   title: z.string().min(1),
   canvas: canvasSchema,
   /** Playback order. Each ID matches one slide inside the editor document. */
-  slides: z.array(slideSchema).min(1),
+  slides: z
+    .array(slideSchema)
+    .min(1)
+    .refine((slides) => new Set(slides.map((slide) => slide.id)).size === slides.length, 'Slide IDs must be unique'),
   /**
-   * The editor's own document. Only the Studio's editor adapter may look inside `data`;
-   * everything else stores and passes it on untouched.
+   * The editor's own document. Only Studio's editor adapter and `packages/editor-document` may
+   * look inside `data`; everything else passes it on untouched.
    */
   editorDocument: z.object({ engine: z.string().min(1), data: z.record(z.string(), z.unknown()) }),
 });

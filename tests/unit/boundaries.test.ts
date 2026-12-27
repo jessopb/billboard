@@ -4,11 +4,12 @@ import { buildSlideDocument, fitSlide } from '@billboard/renderer';
 
 const canvas = { width: 1920, height: 1080 };
 
-test('only the editor adapter knows about GrapesJS', () => {
+test('only the editor adapter uses GrapesJS, and only the document checker knows its format', () => {
   const files = globSync(['apps/*/src/**/*.{ts,tsx}', 'packages/*/src/**/*.ts']);
   const users = files.filter((file) => /grapes/i.test(readFileSync(file, 'utf8')));
   expect(files.length).toBeGreaterThan(5);
-  expect(users.filter((file) => !file.startsWith('apps/studio/src/editor/'))).toEqual([]);
+  expect(users.filter((file) => !file.startsWith('apps/studio/src/editor/'))).toEqual(['packages/editor-document/src/index.ts']);
+  expect(readFileSync('packages/editor-document/src/index.ts', 'utf8')).not.toMatch(/from 'grapesjs/);
 });
 
 test('slides scale to fit and are centred, never distorted', () => {

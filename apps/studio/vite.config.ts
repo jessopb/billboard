@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import { playerProxy, ports, serverOptions } from '../../vite.shared.ts';
+import { ports, serverOptions, studioProxy } from '../../vite.shared.ts';
 
-// The Player is also reachable at /player/ here, so one address is enough for both.
-const server = serverOptions(ports.studio, playerProxy);
+const server = serverOptions(ports.studio, studioProxy);
 
 /**
  * The editor canvas shares Studio's origin, so a script hidden in imported slides could act as the

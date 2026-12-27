@@ -149,3 +149,70 @@ test('scripts hidden in slides never run in Studio', async ({ page }) => {
   await page.waitForTimeout(500);
   await expect(page).toHaveTitle('Billboard Studio');
 });
+
+test('editing while publishing keeps the draft and the published slides the same', async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/api/project', async (route) => {
+    if (route.request().method() === 'PUT') await held;
+    await route.fulfill({ body: readFileSync('fixtures/sample/project.json'), contentType: 'application/json' });
+  });
+  let sent: any;
+  await page.route('**/api/publish', (route) => {
+    sent = route.request().postDataJSON();
+    return route.fulfill({ json: {} });
+  });
+  await page.goto('/');
+  const layers = page.getByRole('region', { name: 'Layers' }).getByRole('button');
+  await expect(layers).toHaveCount(4);
+  await button(page, 'Publish').click();
+  await button(page, 'Add shape').click();
+  await expect(layers).toHaveCount(5);
+  release();
+  await expect(page.getByRole('status')).toHaveText('Published. Newer changes are not saved.');
+  expect(sent.project.editorDocument.data.pages[0].frames[0].component.components).toHaveLength(4);
+  expect(sent.slides[0].html.match(/ id="/g)).toHaveLength(4);
+});
+
+test('a draft that cannot be opened explains itself and can be replaced', async ({ page }) => {
+  const project = JSON.parse(readFileSync('fixtures/sample/project.json', 'utf8'));
+  project.editorDocument.engine = 'other';
+  await page.route('**/api/project', (route) => route.fulfill({ json: project }));
+  await page.goto('/');
+  await expect(page.getByRole('status')).toHaveText(/^Could not open the project/);
+  await expect(button(page, 'Import…')).toBeEnabled();
+  await expect(button(page, 'Save')).toBeDisabled();
+});
+
+test('pasting from a web page keeps only the words', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/');
+  const subhead = page.frameLocator('main iframe.gjs-frame').locator('#subhead');
+  await subhead.dblclick();
+  await page.keyboard.press('Control+A');
+  await page.evaluate(() => {
+    const html = '<b>Rich</b> <img src="https://example.com/a.png"><table><tr><td>text</td></tr></table>';
+    const blob = (value: string, type: string) => new Blob([value], { type });
+    return navigator.clipboard.write([new ClipboardItem({ 'text/html': blob(html, 'text/html'), 'text/plain': blob('Rich text', 'text/plain') })]);
+  });
+  await subhead.press('Control+V');
+  await expect(subhead).toHaveText('Rich text');
+  expect(await subhead.locator('img, table, b').count()).toBe(0);
+});
+
+test("the Player's own address cannot manage anything", async ({ request }) => {
+  const player = 'http://localhost:3111';
+  expect((await request.get(`${player}/api/active`)).headers()['content-type']).toContain('json');
+  const { manifest } = await (await request.get(`${player}/api/active`)).json();
+  expect((await request.get(`${player}/revisions/${manifest.revisionId}/slides/001.html`)).ok()).toBe(true);
+
+  const isApi = async (response: { headers(): Record<string, string>; text(): Promise<string> }) =>
+    response.headers()['content-type']?.includes('json') || (await response.text()).includes('editorDocument');
+  expect(await isApi(await request.get(`${player}/api/project`))).toBe(false);
+  expect(await isApi(await request.get(`${player}/api/export`))).toBe(false);
+  expect(await isApi(await request.get(`${player}/revisions/${manifest.revisionId}/project.json`))).toBe(false);
+  expect(await isApi(await request.put(`${player}/api/project`, { data: {} }))).toBe(false);
+  for (const path of ['/api/publish', '/api/import', '/api/assets', '/api/active/../publish', '/api/active%2f..%2fpublish']) {
+    expect(await isApi(await request.post(player + path, { data: {} })), path).toBe(false);
+  }
+});

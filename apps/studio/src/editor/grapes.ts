@@ -33,7 +33,15 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
       // widthMedia is blank so positions are never saved inside a media query.
       devices: [{ id: 'slide', name: 'Slide', width: `${canvas.width}px`, height: `${canvas.height}px`, widthMedia: '' }],
     },
-    richTextEditor: { actions: ['bold', 'italic', 'underline', 'strikethrough'] },
+    richTextEditor: {
+      actions: ['bold', 'italic', 'underline', 'strikethrough'],
+      // Paste words only. Copied web pages bring tables and images hosted on other sites.
+      onPaste({ ev }: { ev: ClipboardEvent }) {
+        ev.preventDefault();
+        const text = ev.clipboardData?.getData('text/plain') ?? '';
+        (ev.target as Node).ownerDocument?.execCommand('insertText', false, text);
+      },
+    },
     plugins: [registerElements, fixSnapping],
     projectData: document.data as ProjectData,
   });
@@ -154,6 +162,12 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
   });
 
   return {
+    async finishEditing() {
+      const view = editor.getEditing()?.getView() as { disableEditing?(): Promise<void> } | undefined;
+      await view?.disableEditing?.();
+      // GrapesJS reports the change slightly later.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    },
     getDocument: () => ({ engine: ENGINE, data: editor.getProjectData() }),
 
     exportSlides: () =>
@@ -166,7 +180,7 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
         };
       }),
 
-    addText: () => addElement('text', 800, null, { content: 'Double-click to edit' }, { 'font-size': '72px' }),
+    addText: () => addElement('text', 800, null, { components: [{ type: 'textnode', content: 'Double-click to edit' }] }, { 'font-size': '72px' }),
     addShape: () => addElement('shape', 600, 400, {}, { 'background-color': '#f2c14e' }),
     addImage({ src, width, height }) {
       const scale = Math.min(1, (canvas.width * 0.6) / width, (canvas.height * 0.6) / height);

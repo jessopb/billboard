@@ -41,6 +41,8 @@ export interface EditorOptions {
 }
 
 export interface SlideEditor {
+  /** Applies any text still being typed. Call before `getDocument` or `exportSlides`. */
+  finishEditing(): Promise<void>;
   getDocument(): { engine: string; data: Record<string, unknown> };
   /** Every slide, in no particular order. Playback order belongs to the project. */
   exportSlides(): SlideContent[];

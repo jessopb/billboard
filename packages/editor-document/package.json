@@ -1,0 +1,4 @@
+{
+  "name": "@billboard/editor-document", "version": "0.0.0", "private": true, "type": "module", "exports": "./src/index.ts",
+  "dependencies": { "@billboard/schema": "^0.0.0" }
+}
