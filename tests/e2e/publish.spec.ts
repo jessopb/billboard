@@ -450,3 +450,41 @@ test('templates: start from a built-in one, change its picture, and keep it as y
   await button(page, 'Delete template Weekly <offer>').click();
   await expect(gallery.getByRole('button', { name: 'Weekly <offer>', exact: true })).toHaveCount(0);
 });
+
+test('an earlier version can be put back on the TV, and old ones deleted', async ({ page, context }) => {
+  await page.goto('/');
+  const send = async (colour: string) => {
+    await addBlank(page);
+    await page.getByLabel(/^Colour/).fill(colour);
+    // First in the order, so it is what the Player shows on starting.
+    const up = button(page, 'Move up');
+    while (await up.isEnabled()) await up.click();
+    await setSeconds(page, 300);
+    await button(page, 'Publish').click();
+    await expect(page.getByRole('status')).toHaveText('Published');
+  };
+  await send('#00ff00');
+  const player = await context.newPage();
+  await send('#ff0000');
+  await player.goto('/player/');
+  await expect.poll(() => centreColour(player), { timeout: 15_000 }).toEqual([255, 0, 0]);
+
+  await button(page, 'File').click();
+  await button(page, 'Published versions…').click();
+  const dialog = page.getByRole('dialog', { name: 'Published versions' });
+  const versions = dialog.getByRole('listitem');
+  await expect(versions.first()).toContainText('On the TV');
+  const total = await versions.count();
+  await versions.nth(1).getByRole('button', { name: 'Show on TV' }).click();
+  await expect(versions.nth(1)).toContainText('On the TV');
+  await expect(versions.first()).not.toContainText('On the TV');
+
+  page.once('dialog', (question) => question.accept());
+  await versions.first().getByRole('button', { name: /^Delete/ }).click();
+  await expect(versions).toHaveCount(total - 1);
+  await button(page, 'Close').click();
+  // The draft still has the newest slide.
+  await expect(page.getByLabel(/^Colour/)).toHaveValue('#ff0000');
+  await player.reload();
+  await expect.poll(() => centreColour(player), { timeout: 15_000 }).toEqual([0, 255, 0]);
+});

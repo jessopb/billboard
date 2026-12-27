@@ -33,7 +33,7 @@ The owner asked for the full path early, so 1.2 and the core of M2 and M3 were b
 
 - [ ] **3.1 Storage.** SQLite metadata, multiple projects, drafts separate from revisions.
 - [x] **3.2 Publish.** Self-contained, immutable revisions with a manifest and checksums; external references are rejected. Revisions carry the fonts they use.
-- [ ] **3.3 Activate.** Publishing activates a revision atomically, and the Player changes over between slides. Still to do: choose or roll back to an earlier revision, and clean up old ones. Original scope: switch the active revision atomically and keep the previous one; the Player changes over at a slide boundary.
+- [x] **3.3 Activate.** Publishing activates a revision atomically, and the Player changes over between slides. **File > Published versions** puts an earlier one back on screen after checking its files, or deletes old ones. Nothing is deleted automatically, and the draft is never touched.
 - [x] **3.4 Export and import.** Exports the published revision as a ZIP. Import checks everything before writing, backs up the current draft, and never changes what is playing. Tested against path traversal, bad checksums, fake images, forged sizes and unknown versions.
 - [ ] **3.5 Offline check.** Edit, publish and play with external networking disabled.
 

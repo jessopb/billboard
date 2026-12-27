@@ -11,7 +11,7 @@ import { exportBundle, importBundle } from './bundle.ts';
 import { InputError } from './errors.ts';
 import { MB, withUpload, writeAtomic } from './files.ts';
 import { checkImage, MAX_IMAGE_BYTES, storeImage } from './images.ts';
-import { publish, readActive } from './revisions.ts';
+import { activate, deleteRevision, listRevisions, publish, readActive } from './revisions.ts';
 import { deleteTemplate, listTemplates, saveTemplate } from './templates.ts';
 import { checkVideo, MAX_VIDEO_BYTES, storeVideo } from './videos.ts';
 
@@ -128,6 +128,17 @@ export async function buildApp({ dataDir, sampleDir, fontsDir, web }: AppOptions
     await copyFile(projectFile, path.join(backups, `project-${new Date().toISOString().replaceAll(':', '-')}.json`));
     await writeAtomic(projectFile, JSON.stringify(project, null, 2));
     return project;
+  });
+
+  app.get('/api/revisions', () => listRevisions(dataDir));
+  app.delete('/api/revisions/:id', async (request) => {
+    await deleteRevision(dataDir, (request.params as { id: string }).id);
+    return { ok: true };
+  });
+  /** Changes what is on screen, never the draft. */
+  app.put('/api/active', async (request) => {
+    await activate(dataDir, z.object({ revisionId: z.uuid() }).parse(request.body).revisionId);
+    return { ok: true };
   });
 
   /** What the Player should be showing. */

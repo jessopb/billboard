@@ -8,6 +8,7 @@ import { Inspector } from './Inspector.tsx';
 import { Preview } from './Preview.tsx';
 import { Slides } from './Slides.tsx';
 import { TopBar } from './TopBar.tsx';
+import { Versions } from './Versions.tsx';
 import { useTask } from './useTask.ts';
 
 const DEFAULT_CANVAS = { width: 1920, height: 1080 };
@@ -20,6 +21,7 @@ export function App() {
   const { status, fail, busy, edited, run } = useTask();
   const [preview, setPreview] = useState<{ html: string; videoUrl?: string } | null>(null);
   const [contents, setContents] = useState<ReadonlyMap<string, SlideContent>>(new Map());
+  const [history, setHistory] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const openIndex = slides.findIndex((slide) => slide.id === openId);
   const openedSlide = slides[openIndex];
@@ -186,6 +188,7 @@ export function App() {
         onVideo={addVideo}
         onImport={importFile}
         onExport={exportPublished}
+        onVersions={() => setHistory(true)}
         onPreview={openPreview}
         onSave={save}
         onPublish={saveAndPublish}
@@ -207,6 +210,7 @@ export function App() {
         <div ref={container} />
       </main>
       <Inspector {...{ state, editor, busy }} slide={project ? openedSlide : undefined} number={openIndex + 1} onSlide={changeSlide} onVideo={addVideo} onBackgroundImage={addBackgroundImage} onReplaceImage={replaceImage} onKeep={keepAsTemplate} />
+      {history && <Versions onClose={() => setHistory(false)} />}
       {choosing && project && <Gallery canvas={project.canvas} onChoose={addSlide} onClose={() => setChoosing(false)} />}
       {preview && project && <Preview {...preview} canvas={project.canvas} onClose={() => setPreview(null)} />}
     </div>
