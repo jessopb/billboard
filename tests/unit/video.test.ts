@@ -1,6 +1,7 @@
 import { mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import sharp from 'sharp';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { buildApp } from '../../apps/api/src/app.ts';
 
@@ -68,6 +69,28 @@ test('a published video uses no extra disk space, and travels in an export', asy
   expect(imported.json().slides[0].backgroundVideo).toBe(src);
   expect((await other.app.inject(`/${src}`)).rawPayload.equals(video)).toBe(true);
   expect(await readdir(path.join(other.dir, 'tmp'))).toEqual([]);
+});
+
+test('a background picture is published and exported, and unsafe backgrounds are refused', async () => {
+  const project = (await app.inject('/api/project')).json();
+  const send = (changes: object) => {
+    Object.assign(project.slides[0], changes);
+    return app.inject({ method: 'POST', url: '/api/publish', payload: { project, slides: [{ id: 'slide-1', html: 'x', css: '' }] } });
+  };
+  for (const bad of [{ backgroundColor: 'red;} body{' }, { backgroundColor: undefined, backgroundImage: 'https://example.com/a.png' }]) {
+    expect((await send(bad)).statusCode).toBe(400);
+  }
+  const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: 'red' } }).png().toBuffer();
+  const { src } = (await app.inject({ method: 'POST', url: '/api/assets', headers: { 'content-type': 'image/png' }, payload: png })).json();
+  const { revisionId, files } = (await send({ backgroundColor: '#123456', backgroundImage: src })).json();
+  expect(files.map((file: { path: string }) => file.path)).toContain(src);
+  expect((await app.inject(`/revisions/${revisionId}/slides/001.html`)).body).toContain(`url("${src}") center / cover no-repeat #123456`);
+
+  const zip = (await app.inject('/api/export')).rawPayload;
+  const other = await start();
+  const imported = await other.app.inject({ method: 'POST', url: '/api/import', headers: { 'content-type': 'application/zip' }, payload: zip });
+  expect(imported.json().slides[0]).toMatchObject({ backgroundColor: '#123456', backgroundImage: src });
+  expect((await other.app.inject(`/${src}`)).statusCode).toBe(200);
 });
 
 test('refuses to publish a missing or outside video', async () => {

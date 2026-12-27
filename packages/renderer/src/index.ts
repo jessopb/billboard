@@ -1,5 +1,5 @@
 import { DEFAULT_FONT, fontFaceCss } from '@billboard/fonts';
-import type { CanvasSize, SlideContent } from '@billboard/schema';
+import type { CanvasSize, SlideBackground, SlideContent } from '@billboard/schema';
 
 export const SLIDE_ROOT_CLASS = 'slide-root';
 
@@ -17,16 +17,20 @@ html, body { margin: 0; padding: 0; width: ${width}px; height: ${height}px; over
 `;
 }
 
-export const OVER_VIDEO_CSS = `.${SLIDE_ROOT_CLASS} { background-color: transparent; }`;
+/** A video plays behind the slide, so there the slide itself is see-through. */
+export function slideBackgroundCss({ backgroundColor, backgroundImage, backgroundVideo }: SlideBackground): string {
+  if (backgroundVideo) return `.${SLIDE_ROOT_CLASS} { background: transparent; }`;
+  const image = backgroundImage ? `url("${backgroundImage}") center / cover no-repeat ` : '';
+  return `.${SLIDE_ROOT_CLASS} { background: ${image}${backgroundColor ?? '#ffffff'}; }`;
+}
 
 const CSP = "default-src 'none'; img-src 'self' data:; font-src 'self'; style-src 'unsafe-inline'";
 
 /**
  * Builds a standalone page for one slide. It needs no scripts and no editor runtime.
- * With `overVideo` the slide's own background is see-through.
  * `base` is where `assets/` and `fonts/` live, relative to the page.
  */
-export function buildSlideDocument(slide: SlideContent, canvas: CanvasSize, { base, overVideo = false }: { base?: '../'; overVideo?: boolean } = {}): string {
+export function buildSlideDocument(slide: SlideContent, canvas: CanvasSize, background: SlideBackground, base?: '../'): string {
   // Stop slide CSS from closing its own <style> element.
   const css = slide.css.replace(/<\/style/gi, '<\\/style');
   return `<!doctype html>
@@ -34,7 +38,7 @@ export function buildSlideDocument(slide: SlideContent, canvas: CanvasSize, { ba
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${CSP}">${base ? `\n<base href="${base}">` : ''}
-<style>${slideBaseCss(canvas)}${overVideo ? OVER_VIDEO_CSS : ''}</style>
+<style>${slideBaseCss(canvas)}${slideBackgroundCss(background)}</style>
 <style>${css}</style>
 </head>
 <body><div class="${SLIDE_ROOT_CLASS}">${slide.html}</div></body>

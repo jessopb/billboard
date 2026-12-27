@@ -286,12 +286,20 @@ test('a background video plays behind the slide, on screen only, and offline', a
 
   await button(page, 'Add slide').click();
   await setSeconds(page, 2);
-  await page.getByLabel('Video file').setInputFiles({ name: 'bad.mp4', mimeType: 'video/mp4', buffer: Buffer.from('nope') });
+  await page.getByLabel('Video file', { exact: true }).setInputFiles({ name: 'bad.mp4', mimeType: 'video/mp4', buffer: Buffer.from('nope') });
   await expect(page.getByRole('status')).toHaveText(/^Video not added: This browser can't play/);
-  await page.getByLabel('Video file').setInputFiles({ name: 'loop.webm', mimeType: 'video/webm', buffer: Buffer.from(bytes) });
+  await page.getByLabel('Video file', { exact: true }).setInputFiles({ name: 'loop.webm', mimeType: 'video/webm', buffer: Buffer.from(bytes) });
   await expect(button(page, 'Remove video')).toBeVisible();
   const inEditor = page.frameLocator('main iframe.gjs-frame').locator('video');
   await expect.poll(() => inEditor.evaluate((video: HTMLVideoElement) => !video.paused && video.readyState >= 2)).toBe(true);
+
+  // Visible in the editor, not just playing.
+  await expect.poll(async () => {
+    const area = (await page.locator('main iframe.gjs-frame').boundingBox())!;
+    const clip = { x: area.x + area.width / 2, y: area.y + area.height / 2, width: 1, height: 1 };
+    const [red, green] = PNG.sync.read(await page.screenshot({ clip })).data;
+    return green! > 200 && red! < 60;
+  }).toBe(true);
 
   await button(page, 'Preview').click();
   await expect.poll(() => isGreen(page)).toBe(true);
@@ -319,4 +327,26 @@ test('a background video plays behind the slide, on screen only, and offline', a
   await expect(inEditor).toBeAttached();
   await button(page, 'Remove video').click();
   await expect(inEditor).not.toBeAttached();
+});
+
+test('a slide can have a background colour or picture, on the Player too', async ({ page, context }) => {
+  await page.goto('/');
+  await button(page, 'Add slide').click();
+  await setSeconds(page, 60);
+  await page.getByLabel(/^Colour/).fill('#00ff00');
+  const root = page.frameLocator('main iframe.gjs-frame').locator('.slide-root');
+  await expect(root).toHaveCSS('background-color', 'rgb(0, 255, 0)');
+  await button(page, 'Preview').click();
+  await expect.poll(() => centreColour(page)).toEqual([0, 255, 0]);
+  await button(page, 'Close').click();
+
+  await page.getByLabel('Background picture file').setInputFiles({ name: 'red.png', mimeType: 'image/png', buffer: solidPng(255, 0, 0) });
+  await expect(root).toHaveCSS('background-image', /assets\/[0-9a-f]{64}\.png/);
+  await button(page, 'Publish').click();
+  await expect(page.getByRole('status')).toHaveText('Published');
+  const player = await context.newPage();
+  await player.goto('/player/');
+  await expect.poll(() => centreColour(player), { timeout: 15_000 }).toEqual([255, 0, 0]);
+  await button(page, 'Remove picture').click();
+  await expect(root).toHaveCSS('background-image', 'none');
 });

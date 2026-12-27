@@ -1,4 +1,4 @@
-import type { CanvasSize, SlideContent } from '@billboard/schema';
+import type { CanvasSize, SlideBackground, SlideContent } from '@billboard/schema';
 
 /**
  * The Studio's view of the editor. Nothing outside this folder may import GrapesJS
@@ -54,12 +54,15 @@ export interface SlideEditor {
   addSlide(): string;
   openSlide(id: string): void;
   removeSlide(id: string): void;
-  /** Shows a video behind the open slide. It belongs to the project, not the editor document. */
-  showVideo(src: string | undefined): void;
+  /** Shows the open slide's background. It belongs to the project, not the editor document. */
+  showBackground(background: SlideBackground): void;
   /** `null` selects nothing, which shows the slide's own settings. */
   select(id: string | null): void;
+  /** Applies at once. Quick changes in a row, such as typing a number, undo as one step. */
   setStyle(name: StyleName, value: string): void;
   moveLayer(move: LayerMove): void;
+  /** Moves an element to a position in the layer list, where 0 is the top. */
+  placeLayer(id: string, position: number): void;
   remove(): void;
   undo(): void;
   redo(): void;

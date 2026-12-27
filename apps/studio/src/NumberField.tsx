@@ -1,18 +1,22 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-/** Applies on Enter or when leaving the field, so half-typed numbers never take effect. */
-export function NumberField({ label, value, min, onCommit }: { label: string; value: number; min?: number; onCommit(value: number): void }) {
+/** Applies every valid number as it is typed. An empty or too small one goes back on leaving the field. */
+export function NumberField({ label, value, min, onChange }: { label: string; value: number; min?: number; onChange(value: number): void }) {
+  const input = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(String(value));
-  useEffect(() => setDraft(String(value)), [value]);
-  const commit = () => {
-    const number = Math.round(Number(draft));
-    if (draft.trim() === '' || !Number.isFinite(number) || (min !== undefined && number < min)) setDraft(String(value));
-    else if (number !== value) onCommit(number);
+  useEffect(() => {
+    // Never replace what is being typed.
+    if (document.activeElement !== input.current) setDraft(String(value));
+  }, [value]);
+  const type = (text: string) => {
+    setDraft(text);
+    const number = Math.round(Number(text));
+    if (text.trim() !== '' && Number.isFinite(number) && (min === undefined || number >= min)) onChange(number);
   };
   return (
     <label>
       {label}
-      <input type="number" value={draft} min={min} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} />
+      <input ref={input} type="number" value={draft} min={min} onChange={(e) => type(e.target.value)} onBlur={() => setDraft(String(value))} />
     </label>
   );
 }

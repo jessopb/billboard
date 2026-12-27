@@ -93,7 +93,7 @@ async function checkBundle(archive: Archive, scratch: string): Promise<Project> 
     throw new InputError('manifest.json and project.json do not match.');
   }
   checkEditorDocument(project);
-  const used = [...listImages(project.editorDocument), ...project.slides.flatMap((slide) => slide.backgroundVideo ?? [])];
+  const used = [...listImages(project.editorDocument), ...project.slides.flatMap((slide) => [slide.backgroundImage ?? [], slide.backgroundVideo ?? []].flat())];
   const missing = used.find((name) => !listed.has(name));
   if (missing) throw new InputError(`${missing} is missing.`);
   return project;
@@ -115,7 +115,8 @@ export async function importBundle(dataDir: string, file: string): Promise<Proje
       await archive.extract(name, scratch, MAX_VIDEO_BYTES);
       stored.set(name, await storeVideo(dataDir, scratch, path.extname(name).slice(1)));
     }
-    const slides = project.slides.map((slide) => (slide.backgroundVideo ? { ...slide, backgroundVideo: stored.get(slide.backgroundVideo) } : slide));
+    const renamed = (name?: string) => name && stored.get(name);
+    const slides = project.slides.map((slide) => ({ ...slide, backgroundImage: renamed(slide.backgroundImage), backgroundVideo: renamed(slide.backgroundVideo) }));
     return { ...project, slides, editorDocument: renameImages(project.editorDocument, stored) };
   } finally {
     archive.close();
