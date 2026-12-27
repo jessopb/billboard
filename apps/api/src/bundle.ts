@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { mkdir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
@@ -8,23 +7,16 @@ import { checkEditorDocument, listImages, renameImages } from '@billboard/editor
 import { manifestSchema, projectSchema, type Manifest, type Project } from '@billboard/schema';
 import { openArchive, type Archive } from './archive.ts';
 import { InputError } from './errors.ts';
-import { MB, sha256, sha256File } from './files.ts';
-import { checkImage, MAX_IMAGE_BYTES, storeImage } from './images.ts';
-import { readActive } from './revisions.ts';
-import { checkVideo, MAX_VIDEO_BYTES, storeVideo } from './videos.ts';
+import { sha256, sha256File, withLock } from './files.ts';
+import { checkImage, storeImage } from './images.ts';
+import { BUNDLE_LIMITS, isImage, isVideo, limitOf } from './limits.ts';
+import { checkVideo, storeVideo } from './videos.ts';
 
 /** The only paths a bundle may contain, which also rules out any path outside its own folder. */
 const ALLOWED_PATH = /^(?:manifest\.json|project\.json|slides\/\d{3,}\.html|assets\/[\w-]+\.(?:png|jpg|gif|webp|mp4|webm)|fonts\/[\w-]+\.woff2)$/;
-export const MAX_BUNDLE_BYTES = 1000 * MB;
-const MAX_TEXT_BYTES = 10 * MB;
 
-const isVideo = (name: string) => /\.(?:mp4|webm)$/.test(name);
-const isImage = (name: string) => name.startsWith('assets/') && !isVideo(name);
-
-/** Packs the active revision into a ZIP, reading files only as they are sent. */
-export async function exportBundle(dataDir: string): Promise<{ name: string; stream: Readable }> {
-  const manifest = await readActive(dataDir);
-  if (!manifest) throw new InputError('Publish the presentation before exporting it.');
+/** Packs one revision into a ZIP, reading files only as they are sent. */
+export function exportBundle(dataDir: string, manifest: Manifest): { name: string; stream: Readable } {
   const folder = path.join(dataDir, 'revisions', manifest.revisionId);
   const zip = new ZipFile();
   const stream = zip.outputStream as Readable;
@@ -48,7 +40,7 @@ async function readManifest(archive: Archive): Promise<Manifest> {
   for (const name of ['manifest.json', 'project.json']) {
     if (!archive.names.includes(name)) throw new InputError(`This is not a Billboard presentation: ${name} is missing.`);
   }
-  const raw = parseJson(await archive.read('manifest.json', MAX_TEXT_BYTES), 'manifest.json');
+  const raw = parseJson(await archive.read('manifest.json', BUNDLE_LIMITS.text), 'manifest.json');
   const version = (raw as { schemaVersion?: unknown } | null)?.schemaVersion;
   if (typeof version === 'number' && version > 1) throw new InputError('This presentation was made by a newer version of Billboard.');
   const result = manifestSchema.safeParse(raw);
@@ -71,12 +63,12 @@ async function checkBundle(archive: Archive, scratch: string): Promise<{ manifes
   for (const [name, checksum] of listed) {
     if (!archive.names.includes(name)) throw new InputError(`${name} is missing.`);
     if (isVideo(name)) {
-      await archive.extract(name, scratch, MAX_VIDEO_BYTES);
+      await archive.extract(name, scratch, BUNDLE_LIMITS.video);
       if ((await sha256File(scratch)) !== checksum) throw new InputError(`${name} is damaged or was changed.`);
       if (`.${await checkVideo(scratch)}` !== path.extname(name)) throw new InputError(`${name} is not the kind of video its name says.`);
       continue;
     }
-    const data = await archive.read(name, isImage(name) ? MAX_IMAGE_BYTES : MAX_TEXT_BYTES);
+    const data = await archive.read(name, limitOf(name, BUNDLE_LIMITS));
     if (sha256(data) !== checksum) throw new InputError(`${name} is damaged or was changed.`);
     if (name === 'project.json') rawProject = parseJson(data, name);
     if (isImage(name)) {
@@ -104,7 +96,7 @@ async function checkBundle(archive: Archive, scratch: string): Promise<{ manifes
 
 /** Checks a bundle, stores its images and videos and returns its editable project. */
 export async function importBundle(dataDir: string, file: string): Promise<Project> {
-  const archive = await openArchive(file, ALLOWED_PATH);
+  const archive = await openArchive(file, ALLOWED_PATH, BUNDLE_LIMITS);
   const scratch = path.join(path.dirname(file), randomUUID());
   try {
     const { project } = await checkBundle(archive, scratch);
@@ -112,10 +104,10 @@ export async function importBundle(dataDir: string, file: string): Promise<Proje
     // that happens to have the same name.
     const stored = new Map<string, string>();
     for (const name of archive.names.filter(isImage)) {
-      stored.set(name, await storeImage(dataDir, await archive.read(name, MAX_IMAGE_BYTES), path.extname(name).slice(1)));
+      stored.set(name, await storeImage(dataDir, await archive.read(name, BUNDLE_LIMITS.image), path.extname(name).slice(1)));
     }
     for (const name of archive.names.filter(isVideo)) {
-      await archive.extract(name, scratch, MAX_VIDEO_BYTES);
+      await archive.extract(name, scratch, BUNDLE_LIMITS.video);
       stored.set(name, await storeVideo(dataDir, scratch, path.extname(name).slice(1)));
     }
     const renamed = (name?: string) => name && stored.get(name);
@@ -129,24 +121,32 @@ export async function importBundle(dataDir: string, file: string): Promise<Proje
 
 /**
  * Checks a bundle and stores it as a published revision, exactly as it was published. It is not
- * shown until it is activated.
+ * shown until it is activated. A copy that is already here, which must be damaged, stays until the
+ * new one is complete.
  */
-export async function installBundle(dataDir: string, file: string, revisionId: string): Promise<void> {
-  const archive = await openArchive(file, ALLOWED_PATH);
+export async function installBundle(dataDir: string, file: string, revisionId: string, limits = BUNDLE_LIMITS): Promise<void> {
+  const archive = await openArchive(file, ALLOWED_PATH, limits);
   const scratch = path.join(path.dirname(file), randomUUID());
   const target = path.join(dataDir, 'revisions', revisionId);
   const work = path.join(dataDir, 'revisions', `.tmp-${revisionId}`);
+  const damaged = path.join(dataDir, 'revisions', `.tmp-old-${revisionId}`);
   try {
     const { manifest } = await checkBundle(archive, scratch);
     if (manifest.revisionId !== revisionId) throw new InputError('The server sent a different version than it announced.');
-    if (existsSync(target)) return;
+    await rm(damaged, { recursive: true, force: true });
     await rm(work, { recursive: true, force: true });
     for (const folder of ['slides', 'assets', 'fonts']) await mkdir(path.join(work, folder), { recursive: true });
-    for (const name of archive.names) await archive.extract(name, path.join(work, name), isVideo(name) ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES);
-    await rename(work, target);
+    for (const name of archive.names) await archive.extract(name, path.join(work, name), limitOf(name, limits));
+    await withLock(dataDir, async () => {
+      await rename(target, damaged).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      await rename(work, target);
+    });
   } finally {
     archive.close();
     await rm(scratch, { force: true });
     await rm(work, { recursive: true, force: true });
+    await rm(damaged, { recursive: true, force: true });
   }
 }

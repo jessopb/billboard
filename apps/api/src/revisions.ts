@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { copyFile, link, mkdir, readdir, readFile, rename, rm } from 'node:fs/promises';
+import { copyFile, link, mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { checkEditorDocument, listFonts, listImages } from '@billboard/editor-document';
 import { fontFiles } from '@billboard/fonts';
@@ -8,7 +8,8 @@ import { buildSlideDocument } from '@billboard/renderer';
 import { manifestSchema, type Manifest, type Project, type SlideContent, type Version } from '@billboard/schema';
 import { z } from 'zod';
 import { InputError } from './errors.ts';
-import { sha256, sha256File, writeAtomic, writeDurable } from './files.ts';
+import { sha256, sha256File, withLock, writeAtomic, writeDurable } from './files.ts';
+import { BUNDLE_LIMITS, checkBundleSize, type SizedFile } from './limits.ts';
 
 /** Adds a stored video without using more disk space where possible. Stored files never change. */
 async function shareVideo(from: string, to: string): Promise<string> {
@@ -24,7 +25,7 @@ async function shareVideo(from: string, to: string): Promise<string> {
 }
 
 /** Writes a complete new revision, then makes it the active one. */
-export async function publish(dataDir: string, fontsDir: string, project: Project, contents: SlideContent[]): Promise<Manifest> {
+export async function publish(dataDir: string, fontsDir: string, project: Project, contents: SlideContent[], limits = BUNDLE_LIMITS): Promise<Manifest> {
   checkEditorDocument(project);
   const byId = new Map(contents.map((content) => [content.id, content]));
   if (byId.size !== contents.length || byId.size !== project.slides.length) {
@@ -39,7 +40,9 @@ export async function publish(dataDir: string, fontsDir: string, project: Projec
   await mkdir(path.join(work, 'fonts'));
   try {
     const files: Manifest['files'] = [];
+    const sizes: SizedFile[] = [];
     const add = async (name: string, data: string | Buffer) => {
+      sizes.push({ path: name, size: Buffer.byteLength(data) });
       await writeDurable(path.join(work, name), data);
       files.push({ path: name, sha256: sha256(data) });
     };
@@ -53,6 +56,7 @@ export async function publish(dataDir: string, fontsDir: string, project: Projec
     }
     for (const name of new Set(project.slides.flatMap((slide) => slide.backgroundVideo ?? []))) {
       files.push({ path: name, sha256: await shareVideo(path.join(dataDir, name), path.join(work, name)) });
+      sizes.push({ path: name, size: (await stat(path.join(work, name))).size });
     }
     for (const name of new Set([...listImages(project.editorDocument), ...project.slides.flatMap((slide) => slide.backgroundImage ?? [])])) {
       const data = await readFile(path.join(dataDir, name)).catch(() => {
@@ -72,9 +76,13 @@ export async function publish(dataDir: string, fontsDir: string, project: Projec
       slides,
       files,
     });
-    await writeDurable(path.join(work, 'manifest.json'), JSON.stringify(manifest, null, 2));
-    await rename(work, path.join(revisions, revisionId));
-    await writeAtomic(path.join(dataDir, 'active.json'), JSON.stringify({ revisionId }));
+    const manifestText = JSON.stringify(manifest, null, 2);
+    checkBundleSize([...sizes, { path: 'manifest.json', size: Buffer.byteLength(manifestText) }], limits);
+    await writeDurable(path.join(work, 'manifest.json'), manifestText);
+    await withLock(dataDir, async () => {
+      await rename(work, path.join(revisions, revisionId));
+      await writeAtomic(path.join(dataDir, 'active.json'), JSON.stringify({ revisionId }));
+    });
     return manifest;
   } catch (error) {
     await rm(work, { recursive: true, force: true });
@@ -121,25 +129,29 @@ export async function listRevisions(dataDir: string): Promise<Version[]> {
 /** Puts an earlier revision back on screen, once every file in it has been checked. */
 export async function activate(dataDir: string, id: string): Promise<void> {
   const folder = path.join(dataDir, 'revisions', z.uuid().parse(id));
-  if (!existsSync(folder)) throw new InputError('That version no longer exists.', 404);
-  try {
-    const { files } = await readManifest(dataDir, id);
-    for (const file of files) if ((await sha256File(path.join(folder, file.path))) !== file.sha256) throw new Error(`${file.path} was changed`);
-  } catch (error) {
-    console.warn(`Refused to activate ${id}:`, (error as Error).message);
-    throw new InputError("That version is damaged, so it can't be shown.");
-  }
-  await writeAtomic(path.join(dataDir, 'active.json'), JSON.stringify({ revisionId: id }));
+  // Locked throughout, so the revision can't be deleted between the check and the switch.
+  await withLock(dataDir, async () => {
+    if (!existsSync(folder)) throw new InputError('That version no longer exists.', 404);
+    try {
+      const { files } = await readManifest(dataDir, id);
+      for (const file of files) if ((await sha256File(path.join(folder, file.path))) !== file.sha256) throw new Error(`${file.path} was changed`);
+    } catch (error) {
+      console.warn(`Refused to activate ${id}:`, (error as Error).message);
+      throw new InputError("That version is damaged, so it can't be shown.");
+    }
+    await writeAtomic(path.join(dataDir, 'active.json'), JSON.stringify({ revisionId: id }));
+  });
 }
 
-/** `evenIfActive` is for replacing a damaged version with a fresh copy. */
-export async function deleteRevision(dataDir: string, id: string, evenIfActive = false): Promise<void> {
+export async function deleteRevision(dataDir: string, id: string): Promise<void> {
   const folder = path.join(dataDir, 'revisions', z.uuid().parse(id));
-  if (!evenIfActive && id === (await activeId(dataDir))) throw new InputError("This version is on the screen, so it can't be deleted.");
-  if (!existsSync(folder)) return;
-  // Renamed first, so a power cut can't leave half a revision in the list.
-  const doomed = path.join(dataDir, 'revisions', `.tmp-${id}`);
-  await rm(doomed, { recursive: true, force: true });
-  await rename(folder, doomed);
-  await rm(doomed, { recursive: true, force: true });
+  await withLock(dataDir, async () => {
+    if (id === (await activeId(dataDir))) throw new InputError("This version is on the screen, so it can't be deleted.");
+    if (!existsSync(folder)) return;
+    // Renamed first, so a power cut can't leave half a revision in the list.
+    const doomed = path.join(dataDir, 'revisions', `.tmp-${id}`);
+    await rm(doomed, { recursive: true, force: true });
+    await rename(folder, doomed);
+    await rm(doomed, { recursive: true, force: true });
+  });
 }

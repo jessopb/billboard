@@ -48,9 +48,11 @@ There are two ways to link a kiosk to an account. Install it first, as described
 **With a setup key**, when you prepare the kiosk yourself:
 
 1. In Studio on the server, open **Screens**, enter a name and choose **Get setup key**.
-2. Add the two lines it shows to `/etc/billboard/billboard.env` on the kiosk, then run `sudo systemctl restart billboard`.
+2. Add the two lines it shows to `/etc/billboard/billboard.env` on the kiosk, for example with `sudo nano`, then run `sudo systemctl restart billboard`. Only root can read that file.
 
 The kiosk links itself the first time it reaches the server. The key works once, within 90 days. Until then, anyone who has it can use it, so treat it like a password; removing the screen in Studio cancels it.
+
+Kiosks installed with an earlier version left that file readable by every user of the kiosk. Running the new `install.sh` closes it. If a key was in there and other people use that computer, remove the screen and prepare it again.
 
 **With a code**, when the kiosk is already in front of someone:
 
@@ -69,6 +71,20 @@ If you prepare every kiosk yourself, set `BILLBOARD_PAIRING_CODES=off` in `deplo
 From then on the screen follows that account. Publishing on the kiosk itself is refused, so the two can't disagree. To make it independent again, remove the screen in Studio, remove the setting, and restart the service.
 
 Removing a screen in Studio stops its updates. It keeps playing what it has and shows a new code.
+
+## What Studio says about a screen
+
+| Status | Meaning |
+| --- | --- |
+| Online, up to date | The Player on the screen confirmed that it is showing the active version. |
+| Updating… | It is downloading, or the Player is about to change over. |
+| Could not update / Could not show it | The reason follows. The screen keeps trying, and downloads a fresh copy if its own is damaged. |
+| Online, but the Player is not showing anything | The service runs, but the Player hasn't reported for 15 seconds. Check Chrome and the TV. |
+| Offline since … | It hasn't checked in for 45 seconds. It keeps playing what it has. |
+
+Only a Player opened at `/player/?screen` reports, as the kiosk does. Looking at `/player/` from another computer doesn't count.
+
+A presentation can hold up to 1,000 MB and 2,000 files. Publishing refuses more, because screens could not install it.
 
 ## Update
 

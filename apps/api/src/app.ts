@@ -5,13 +5,14 @@ import { Readable } from 'node:stream';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { z } from 'zod';
-import { EditorDocumentError } from '@billboard/editor-document';
+import { checkEditorDocument, EditorDocumentError } from '@billboard/editor-document';
 import { SLIDE_CSP } from '@billboard/renderer';
-import { projectSchema, slideContentSchema, type Session } from '@billboard/schema';
-import { exportBundle, importBundle, MAX_BUNDLE_BYTES } from './bundle.ts';
+import { playbackSchema, projectSchema, slideContentSchema, type Session } from '@billboard/schema';
+import { exportBundle, importBundle } from './bundle.ts';
 import { InputError } from './errors.ts';
 import { MB, withUpload, writeAtomic } from './files.ts';
 import { checkImage, MAX_IMAGE_BYTES, storeImage } from './images.ts';
+import { BUNDLE_LIMITS } from './limits.ts';
 import { activate, deleteRevision, listRevisions, publish, readActive } from './revisions.ts';
 import { ScreenSync } from './sync.ts';
 import { deleteTemplate, listTemplates, saveTemplate } from './templates.ts';
@@ -116,6 +117,8 @@ export function addPresentationRoutes(app: FastifyInstance, fontsDir: string, be
 
   app.put('/api/project', async (request) => {
     const project = projectSchema.parse(request.body);
+    // Studio could not open a draft that fails this, so it must never replace one that works.
+    checkEditorDocument(project);
     await writeAtomic(projectFile(request), JSON.stringify(project, null, 2));
     return project;
   });
@@ -144,14 +147,16 @@ export function addPresentationRoutes(app: FastifyInstance, fontsDir: string, be
   });
 
   app.get('/api/export', async (request, reply) => {
-    const { name, stream } = await exportBundle(request.dataDir);
+    const manifest = await readActive(request.dataDir);
+    if (!manifest) throw new InputError('Publish the presentation before exporting it.');
+    const { name, stream } = exportBundle(request.dataDir, manifest);
     return reply.type('application/zip').header('content-disposition', `attachment; filename="${name}"`).send(stream);
   });
 
   /** Replaces the draft, never what is playing. The old draft is kept in `backups/`. */
-  app.post('/api/import', { bodyLimit: MAX_BUNDLE_BYTES }, async (request) => {
+  app.post('/api/import', { bodyLimit: BUNDLE_LIMITS.bytes }, async (request) => {
     if (!(request.body instanceof Readable)) throw new InputError('Send a ZIP file.');
-    const project = await withUpload(request.dataDir, request.body, MAX_BUNDLE_BYTES, (file) => importBundle(request.dataDir, file));
+    const project = await withUpload(request.dataDir, request.body, BUNDLE_LIMITS.bytes, (file) => importBundle(request.dataDir, file));
     const backups = path.join(request.dataDir, 'backups');
     await mkdir(backups, { recursive: true });
     await copyFile(projectFile(request), path.join(backups, `project-${new Date().toISOString().replaceAll(':', '-')}.json`));
@@ -197,6 +202,11 @@ export async function buildApp({ dataDir, sampleDir, fontsDir, web, server, setu
   app.get('/api/session', async (): Promise<Session> => ({ mode: 'local', managedBy: sync?.paired ? sync.host : null }));
   /** What the Player should be showing. */
   app.get('/api/active', async () => ({ manifest: await readActive(dataDir), pairing: sync?.unlinked ? { ...sync.unlinked, host: sync.host } : null }));
+  /** From the Player on the screen itself, every few seconds. */
+  app.post('/api/playback', { bodyLimit: 10_000 }, async (request) => {
+    sync?.playerReported(playbackSchema.parse(request.body));
+    return { ok: true };
+  });
   app.addHook('onClose', () => sync?.stop());
   return Object.assign(app, { sync });
 }

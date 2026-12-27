@@ -18,6 +18,7 @@ export interface DeviceRow {
   lastSeenAt: number | null;
   setupUntil: number | null;
   revisionId: string | null;
+  playing: string | null;
   error: string | null;
 }
 
@@ -88,7 +89,8 @@ export class Accounts {
         token TEXT NOT NULL UNIQUE, last_seen INTEGER, revision TEXT, error TEXT) STRICT;
     `);
     // Later changes to the tables, each applied once. A prepared screen has a setup key and no token yet.
-    if ((this.#db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version < 1) {
+    const { user_version: version } = this.#db.prepare('PRAGMA user_version').get() as { user_version: number };
+    if (version < 1) {
       this.#db.exec(`
         BEGIN IMMEDIATE;
         CREATE TABLE devices_new (
@@ -102,6 +104,8 @@ export class Accounts {
         COMMIT;
       `);
     }
+    // What the screen's Player says it is showing, next to what the screen has downloaded.
+    if (version < 2) this.#db.exec('BEGIN IMMEDIATE; ALTER TABLE devices ADD COLUMN playing TEXT; PRAGMA user_version = 2; COMMIT;');
   }
 
   close(): void {
@@ -128,9 +132,16 @@ export class Accounts {
   /** Also signs the account out everywhere. */
   async setPassword(username: string, password: string): Promise<void> {
     const hash = await hashPassword(password);
-    const row = this.#db.prepare('UPDATE accounts SET password = ? WHERE username = ? RETURNING id').get(hash, username.trim().toLowerCase());
-    if (!row) throw new InputError(`There is no account called "${username}".`);
-    this.#db.prepare('DELETE FROM sessions WHERE account = ?').run(row.id as string);
+    this.#db.exec('BEGIN IMMEDIATE');
+    try {
+      const row = this.#db.prepare('UPDATE accounts SET password = ? WHERE username = ? RETURNING id').get(hash, username.trim().toLowerCase());
+      if (!row) throw new InputError(`There is no account called "${username}".`);
+      this.#db.prepare('DELETE FROM sessions WHERE account = ?').run(row.id as string);
+      this.#db.exec('COMMIT');
+    } catch (error) {
+      if (this.#db.isTransaction) this.#db.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   /** Returns a new session's token, or null when the name or password is wrong. */
@@ -140,7 +151,11 @@ export class Accounts {
     if (!timingSafeEqual(await this.#passwords.run(() => derive(password, salt!)), key!) || !row) return null;
     const token = randomBytes(32).toString('base64url');
     this.#db.prepare('DELETE FROM sessions WHERE expires < ?').run(Date.now());
-    this.#db.prepare('INSERT INTO sessions (token, view, account, expires) VALUES (?, ?, ?, ?)').run(hashToken(token), hashToken(viewKey(token)), row.id, Date.now() + SESSION_MS);
+    // Checking takes a moment. If the password was changed meanwhile, the old one no longer counts.
+    const { changes } = this.#db
+      .prepare('INSERT INTO sessions (token, view, account, expires) SELECT ?, ?, id, ? FROM accounts WHERE id = ? AND password = ?')
+      .run(hashToken(token), hashToken(viewKey(token)), Date.now() + SESSION_MS, row.id, row.password);
+    if (!changes) return null;
     return { account: { id: row.id, username: row.username }, token };
   }
 
@@ -163,7 +178,7 @@ export class Accounts {
 
   devices(accountId: string): DeviceRow[] {
     return this.#db
-      .prepare('SELECT id, account AS accountId, name, last_seen AS lastSeenAt, setup_until AS setupUntil, revision AS revisionId, error FROM devices WHERE account = ? ORDER BY name')
+      .prepare('SELECT id, account AS accountId, name, last_seen AS lastSeenAt, setup_until AS setupUntil, revision AS revisionId, playing, error FROM devices WHERE account = ? ORDER BY name')
       .all(accountId) as unknown as DeviceRow[];
   }
 
@@ -202,8 +217,8 @@ export class Accounts {
     this.#db.prepare('DELETE FROM devices WHERE id = ? AND account = ?').run(id, accountId);
   }
 
-  checkedIn(id: string, revisionId: string | null, error: string | null): void {
-    this.#db.prepare('UPDATE devices SET last_seen = ?, revision = ?, error = ? WHERE id = ?').run(Date.now(), revisionId, error, id);
+  checkedIn(id: string, revisionId: string | null, playing: string | null, error: string | null): void {
+    this.#db.prepare('UPDATE devices SET last_seen = ?, revision = ?, playing = ?, error = ? WHERE id = ?').run(Date.now(), revisionId, playing, error, id);
   }
 }
 

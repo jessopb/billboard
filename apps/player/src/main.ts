@@ -1,5 +1,5 @@
 import { mountSlide, type MountedSlide } from '@billboard/renderer';
-import type { Manifest } from '@billboard/schema';
+import type { Manifest, Playback } from '@billboard/schema';
 
 const CHECK_EVERY_MS = 3000;
 const message = document.getElementById('message')!;
@@ -20,13 +20,24 @@ interface Show { manifest: Manifest; slides: MountedSlide[]; release(): void }
 
 let current: Show | null = null;
 let next: Show | null = null;
+let problem: Playback['problem'] = null;
+
+/** The kiosk opens the Player with `?screen`. Other windows, such as a look from a laptop, don't count. */
+const isScreen = new URLSearchParams(location.search).has('screen');
+
+/** Tells the local service what is really on the screen, so the account can see it. */
+function report(): void {
+  if (!isScreen) return;
+  const body: Playback = { playing: current?.manifest.revisionId ?? null, problem };
+  fetch('/api/playback', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+}
 
 const screen = () => ({ width: innerWidth, height: innerHeight });
 
 /** Loads every slide up front and keeps it, so playback never needs the network again. */
 async function load(manifest: Manifest, filesBase: string): Promise<Show> {
   const base = `${filesBase}revisions/${manifest.revisionId}/`;
-  const videos = new Map<string, string>();
+  const videoFiles = new Map<string, Blob>();
   const videoPaths = new Set(manifest.slides.map((slide) => slide.backgroundVideo));
   // Everything except the editable project, which playback doesn't use.
   await Promise.all(
@@ -34,9 +45,11 @@ async function load(manifest: Manifest, filesBase: string): Promise<Show> {
       const response = await fetch(base + path);
       if (!response.ok) throw new Error('The revision is incomplete');
       // Browsers stream videos bit by bit, so keep a full copy.
-      if (videoPaths.has(path)) videos.set(path, URL.createObjectURL(await response.blob()));
+      if (videoPaths.has(path)) videoFiles.set(path, await response.blob());
     }),
   );
+  // Only once everything is here: an address keeps its video in memory, and a failed load is tried again and again.
+  const videos = new Map([...videoFiles].map(([path, file]) => [path, URL.createObjectURL(file)]));
   const slides = manifest.slides.map((slide) => {
     const mounted = mountSlide({ src: base + slide.path }, manifest.canvas, slide.backgroundVideo && videos.get(slide.backgroundVideo));
     mounted.element.classList.add('slide');
@@ -63,6 +76,7 @@ function play(index: number): void {
     current = next;
     next = null;
     index = 0;
+    report();
   }
   const { manifest, slides } = current!;
   const slide = slides[index]!;
@@ -85,18 +99,24 @@ async function check(): Promise<void> {
     const { manifest, pairing, filesBase = '/' } = (await response.json()) as { manifest: Manifest | null; pairing?: Pairing | null; filesBase?: string };
     showPairing(pairing);
     if (!manifest) {
+      problem = null;
       if (!current) message.textContent = 'Nothing published yet';
     } else if (manifest.revisionId !== (next ?? current)?.manifest.revisionId) {
-      const show = await load(manifest, filesBase);
+      const show = await load(manifest, filesBase).catch((error: Error) => {
+        problem = { revisionId: manifest.revisionId, message: error.message.slice(0, 200) };
+        throw error;
+      });
+      problem = null;
       next?.release();
       next = show;
       if (!current) play(0);
-    }
+    } else problem = null;
   } catch (error) {
     // Keep playing what is already loaded.
     console.warn('Could not check for a new presentation', error);
     if (!current) message.textContent = 'Waiting for the local service…';
   }
+  report();
   setTimeout(check, CHECK_EVERY_MS);
 }
 

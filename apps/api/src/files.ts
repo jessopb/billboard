@@ -34,6 +34,21 @@ export async function writeAtomic(file: string, content: string | Buffer, mode?:
   await rename(temporary, file);
 }
 
+const locks = new Map<string, Promise<unknown>>();
+
+/** Runs jobs for the same folder one after another. Other folders don't wait. Must not be nested. */
+export async function withLock<T>(folder: string, job: () => Promise<T>): Promise<T> {
+  const key = path.resolve(folder);
+  const turn = (locks.get(key) ?? Promise.resolve()).then(job);
+  const done = turn.catch(() => {});
+  locks.set(key, done);
+  try {
+    return await turn;
+  } finally {
+    if (locks.get(key) === done) locks.delete(key);
+  }
+}
+
 /** Writes a stream to a file, stopping as soon as it passes `maxBytes`. */
 export async function saveStream(source: Readable, file: string, maxBytes: number): Promise<void> {
   let size = 0;

@@ -10,7 +10,19 @@ target=/opt/billboard/releases/$version
 
 id billboard >/dev/null 2>&1 || useradd --system --home-dir /var/lib/billboard --shell /usr/sbin/nologin billboard
 mkdir -p /opt/billboard/releases /etc/billboard
-[ -e /etc/billboard/billboard.env ] || install -m 644 "$here/billboard.env" /etc/billboard/billboard.env
+# Only root may read the settings, as they can hold a setup key. systemd passes them on.
+settings=/etc/billboard/billboard.env
+if [ ! -e $settings ]; then
+  install -m 600 "$here/billboard.env" $settings
+else
+  # Earlier versions left this open to every user of this computer.
+  if [ -n "$(find $settings -perm /044)" ] && grep -Eq '^[[:space:]]*BILLBOARD_SETUP_KEY=.' $settings; then
+    echo "Note: other users of this computer could read the setup key in $settings until now." >&2
+    echo "If this screen isn't linked yet, remove it in Studio and prepare it again with a new key." >&2
+  fi
+  chown root:root $settings
+  chmod 600 $settings
+fi
 
 if [ "$here" != "$target" ]; then
   if [ "$(readlink -f /opt/billboard/current 2>/dev/null)" = "$target" ]; then

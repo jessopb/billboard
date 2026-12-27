@@ -1,7 +1,7 @@
 import path from 'node:path';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { checkInReplySchema, checkInSchema, type Screens, type Session } from '@billboard/schema';
+import { checkInReplySchema, checkInSchema, type Device, type Screens, type Session } from '@billboard/schema';
 import { type Account, Accounts, PairingCodes, RateLimit, TryLimit, viewKey, visitorOf } from './accounts.ts';
 import { addFileRoutes, addPresentationRoutes, buildBase, prepareDataDir, sendStored, type WebOptions } from './app.ts';
 import { exportBundle } from './bundle.ts';
@@ -111,13 +111,14 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
 
     scope.get('/api/devices', async (request): Promise<Screens> => {
       const active = (await readActive(request.dataDir))?.revisionId ?? null;
-      const screens = accounts.devices(request.account!.id).map(({ id, name, lastSeenAt, setupUntil, revisionId, error }) => ({
+      const screens = accounts.devices(request.account!.id).map(({ id, name, lastSeenAt, setupUntil, revisionId, playing, error }): Device => ({
         id,
         name,
         online: lastSeenAt !== null && Date.now() - lastSeenAt < ONLINE_MS,
         lastSeenAt: lastSeenAt === null ? null : new Date(lastSeenAt).toISOString(),
         setupUntil: setupUntil === null ? null : new Date(setupUntil).toISOString(),
         current: active === null || revisionId === active,
+        playing: active === null || playing === active ? 'current' : playing ? 'other' : 'nothing',
         error,
       }));
       return { screens, codes: pairingCodes };
@@ -144,7 +145,7 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
   // For screens, which have a key of their own instead of a login.
   app.post('/api/device/check-in', { bodyLimit: 10_000 }, async (request): Promise<z.infer<typeof checkInReplySchema>> => {
     const token = deviceToken(request);
-    const { revisionId, error, setupKey } = checkInSchema.parse(request.body);
+    const { revisionId, playing, error, setupKey } = checkInSchema.parse(request.body);
     let device = accounts.deviceByToken(token);
     if (!device) {
       const visitor = visitorOf(request.ip);
@@ -152,7 +153,7 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
       device = setupKey ? accounts.useSetupKey(setupKey, token) : null;
       if (!device) return { paired: false, code: pairingCodes ? codes.codeFor(token, visitor) : null };
     }
-    accounts.checkedIn(device.id, revisionId, error);
+    accounts.checkedIn(device.id, revisionId, playing, error);
     return { paired: true, revisionId: (await readActive(accounts.dataDirOf(device.accountId)))?.revisionId ?? null };
   });
 
@@ -160,8 +161,9 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
     const device = accounts.deviceByToken(deviceToken(request));
     if (!device) throw new InputError('This screen is not part of an account.', 401);
     const folder = accounts.dataDirOf(device.accountId);
-    if ((await readActive(folder))?.revisionId !== (request.params as { id: string }).id) throw new InputError('That version is no longer published.', 404);
-    return reply.type('application/zip').send((await exportBundle(folder)).stream);
+    const manifest = await readActive(folder);
+    if (manifest?.revisionId !== (request.params as { id: string }).id) throw new InputError('That version is no longer published.', 404);
+    return reply.type('application/zip').send(exportBundle(folder, manifest).stream);
   });
 
   return Object.assign(app, {

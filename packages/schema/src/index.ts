@@ -93,8 +93,10 @@ export const deviceSchema = z.object({
   lastSeenAt: z.iso.datetime().nullable(),
   /** Set until a prepared screen first starts: when its setup key stops working. */
   setupUntil: z.iso.datetime().nullable(),
-  /** Whether it shows the account's active version. */
+  /** Whether it has downloaded the account's active version. */
   current: z.boolean(),
+  /** What its Player says is on the screen: the active version, another one, or nothing. */
+  playing: z.enum(['current', 'other', 'nothing']),
   error: z.string().nullable(),
 });
 
@@ -102,14 +104,24 @@ export const deviceSchema = z.object({
 export const screensSchema = z.object({ screens: z.array(deviceSchema), codes: z.boolean() });
 export const setupKeySchema = z.object({ setupKey: z.string() });
 
-/** What a screen tells the central service each time it checks in, and the answer. */
-export const checkInSchema = z.object({ revisionId: z.uuid().nullable(), error: z.string().max(300).nullable(), setupKey: z.string().max(100).optional() });
+/** What the Player on a screen tells its local service: what it is showing, and what it could not show. */
+export const playbackSchema = z.object({
+  playing: z.uuid().nullable(),
+  problem: z.object({ revisionId: z.uuid(), message: z.string().max(200) }).nullable(),
+});
+
+/**
+ * What a screen tells the central service each time it checks in, and the answer. `revisionId` is
+ * what it has downloaded; `playing` is what its Player confirmed.
+ */
+export const checkInSchema = z.object({ revisionId: z.uuid().nullable(), playing: z.uuid().nullable().default(null), error: z.string().max(300).nullable(), setupKey: z.string().max(100).optional() });
 export const checkInReplySchema = z.discriminatedUnion('paired', [
   z.object({ paired: z.literal(false), code: z.string().max(20).nullable() }),
   z.object({ paired: z.literal(true), revisionId: z.uuid().nullable() }),
 ]);
 
 export type Session = z.infer<typeof sessionSchema>;
+export type Playback = z.infer<typeof playbackSchema>;
 export type Screens = z.infer<typeof screensSchema>;
 export type Device = z.infer<typeof deviceSchema>;
 export type Version = z.infer<typeof versionSchema>;
