@@ -142,6 +142,12 @@ export function App() {
     setSlides([...slides, { id, name: `Slide ${slides.length + 1}`, durationMs: 8000 }]);
     setOpenId(id);
   };
+  const duplicateSlide = async () => {
+    await editor.current?.finishEditing();
+    const id = editor.current!.duplicateSlide(openId);
+    setSlides((all) => all.flatMap((slide) => (slide.id === openId ? [slide, { ...slide, id, name: `${slide.name} copy` }] : [slide])));
+    setOpenId(id);
+  };
   const removeSlide = (id: string) => {
     if (!confirm('Delete this slide? This cannot be undone.')) return;
     const index = slides.findIndex((slide) => slide.id === id);
@@ -172,6 +178,7 @@ export function App() {
         {...{ slides, contents, openId }}
         onOpen={openSlide}
         onAdd={addSlide}
+        onDuplicate={duplicateSlide}
         onRemove={removeSlide}
         onChange={(changed) => {
           setSlides(changed);

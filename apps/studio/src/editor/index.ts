@@ -52,6 +52,8 @@ export interface SlideEditor {
   addImage(image: { src: string; width: number; height: number }): void;
   /** Adds an empty slide, opens it and returns its ID. */
   addSlide(): string;
+  /** Adds a copy of a slide's elements as a new slide, opens it and returns its ID. */
+  duplicateSlide(id: string): string;
   openSlide(id: string): void;
   removeSlide(id: string): void;
   /** Shows the open slide's background. It belongs to the project, not the editor document. */
@@ -63,6 +65,8 @@ export interface SlideEditor {
   moveLayer(move: LayerMove): void;
   /** Moves an element to a position in the layer list, where 0 is the top. */
   placeLayer(id: string, position: number): void;
+  /** Copies the selected element, on the same slide. */
+  duplicate(): void;
   remove(): void;
   undo(): void;
   redo(): void;

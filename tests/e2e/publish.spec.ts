@@ -350,3 +350,43 @@ test('a slide can have a background colour or picture, on the Player too', async
   await button(page, 'Remove picture').click();
   await expect(root).toHaveCSS('background-image', 'none');
 });
+
+test('a duplicated slide looks the same, is separate, and slides can be dragged into order', async ({ page }) => {
+  await page.goto('/');
+  const slides = page.getByRole('navigation', { name: 'Slides' }).getByRole('listitem');
+  const names = () => slides.getByRole('button').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label')!.replace(/^\d+\. /, '')));
+  const frame = page.frameLocator('main iframe.gjs-frame');
+  const picture = async () => (await page.screenshot({ clip: (await page.locator('main').boundingBox())! })).toString('base64');
+  await button(page, 'Add slide').click();
+  await setSeconds(page, 33);
+  await page.getByLabel(/^Colour/).fill('#336699');
+  await button(page, 'Add text').click();
+  await page.getByRole('combobox', { name: /^Font/ }).selectOption('Oswald');
+  await button(page, 'Add shape').click();
+  await button(page, 'Slide settings').click();
+  await page.mouse.move(2, 2);
+  await expect.poll(async () => (await names()).length).toBeGreaterThan(1);
+  const before = await names();
+  const original = await picture();
+
+  await button(page, 'Duplicate slide').click();
+  await expect(slides).toHaveCount(before.length + 1);
+  await expect(page.getByLabel('Seconds on screen')).toHaveValue('33');
+  await page.mouse.move(2, 2);
+  await expect.poll(picture).toBe(original);
+
+  // Changing the copy leaves the original alone.
+  await button(page, 'Shape').click();
+  await button(page, 'Delete').click();
+  await expect(frame.locator('.slide-root > *')).toHaveCount(1);
+  await slides.nth(before.length - 1).getByRole('button').click();
+  await expect(frame.locator('.slide-root > *')).toHaveCount(2);
+
+  const last = (await names()).at(-1)!;
+  await slides.last().dragTo(slides.first(), { targetPosition: { x: 60, y: 5 } });
+  await expect.poll(names).toEqual([last, ...before]);
+  await button(page, 'Publish').click();
+  await expect(page.getByRole('status')).toHaveText('Published');
+  await page.reload();
+  await expect.poll(names).toEqual([last, ...before]);
+});

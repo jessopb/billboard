@@ -1,6 +1,6 @@
 import type { ReactNode, RefObject } from 'react';
 import {
-  AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Bold, ChevronLeft, Image, Shapes, Trash2, Type, Video,
+  AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Bold, ChevronLeft, Copy, Image, Shapes, Trash2, Type, Video,
 } from 'lucide-react';
 import { FONT_FAMILIES } from '@billboard/fonts';
 import type { Slide } from '@billboard/schema';
@@ -87,6 +87,7 @@ function ElementSettings({ selected, editor }: { selected: SelectedElement; edit
       <div className="heading">
         {ICONS[selected.kind]}
         <h2>{selected.label}</h2>
+        <button className="quiet icon" aria-label="Duplicate" title="Duplicate (Ctrl+D)" onClick={() => editor.current?.duplicate()}><Copy /></button>
         <button className="quiet icon" aria-label="Delete" title="Delete (Del)" onClick={() => editor.current?.remove()}><Trash2 /></button>
       </div>
 

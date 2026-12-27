@@ -9,6 +9,8 @@ import type { EditorOptions, ElementInfo, ElementKind, SelectedElement, SlideEdi
 
 const ENGINE = 'grapesjs';
 
+type ElementCopy = Record<string, unknown> & { style?: Record<string, string> };
+
 export function createGrapesEditor({ container, canvas, document, onState, onEdit }: EditorOptions): SlideEditor {
   if (document.engine !== ENGINE) throw new Error(`Unsupported editor document: ${document.engine}`);
 
@@ -213,6 +215,46 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
     if (added) editor.select(added);
   }
 
+  /** Everything needed to make the same element again, on any slide. Leaves out IDs, which must be unique. */
+  function copyOf(component: Component): ElementCopy {
+    const { attributes, components, ...rest } = JSON.parse(JSON.stringify(component)) as Record<string, unknown>;
+    if (rest.type === 'textnode') return rest;
+    const { id, ...others } = (attributes ?? {}) as Record<string, unknown>;
+    const style = component.getStyle();
+    return {
+      ...rest,
+      ...(Object.keys(others).length ? { attributes: others } : {}),
+      ...(components ? { components: component.components().map(copyOf) } : {}),
+      ...(Object.keys(style).length ? { style: { ...style } as Record<string, string> } : {}),
+    };
+  }
+
+  /** Adds a copy at the same place, or a little further down if something is already exactly there. */
+  function addCopy(copy: ElementCopy): void {
+    finishLive();
+    let [left, top] = [parseFloat(copy.style?.left ?? '0'), parseFloat(copy.style?.top ?? '0')];
+    const taken = new Set(elements().map((c) => `${parseFloat(String(c.getStyle().left))},${parseFloat(String(c.getStyle().top))}`));
+    while (taken.has(`${left},${top}`)) [left, top] = [left + 40, top + 40];
+    const [added] = root().append({ ...copy, style: { ...copy.style, left: `${left}px`, top: `${top}px` } });
+    if (added) editor.select(added);
+  }
+
+  let clipboard: ElementCopy | undefined;
+  const copySelected = () => {
+    const component = selectedElement();
+    return component && copyOf(component);
+  };
+  const duplicate = () => {
+    const copy = copySelected();
+    if (copy) addCopy(copy);
+  };
+  // In place of GrapesJS's own, which paste exactly on top of the original.
+  editor.Keymaps.remove('core:copy');
+  editor.Keymaps.remove('core:paste');
+  editor.Keymaps.add('slide:copy', '⌘+c, ctrl+c', () => void (clipboard = copySelected() ?? clipboard));
+  editor.Keymaps.add('slide:paste', '⌘+v, ctrl+v', () => void (clipboard && addCopy(clipboard)));
+  editor.Keymaps.add('slide:duplicate', '⌘+d, ctrl+d', duplicate, { prevent: true });
+
   const nudge = (dx: number, dy: number) => () => {
     const component = selectedElement();
     const el = component?.getEl();
@@ -289,6 +331,15 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
       changeSlides(() => editor.Pages.add({ id }, { select: true }));
       return id;
     },
+    duplicateSlide(id) {
+      const copyId = `slide-${crypto.randomUUID()}`;
+      changeSlides(() => {
+        const copies = editor.Pages.get(id)!.getMainComponent().components().map(copyOf);
+        editor.Pages.add({ id: copyId }, { select: true });
+        root().append(copies);
+      });
+      return copyId;
+    },
     openSlide(id) {
       if (editor.Pages.getSelected()?.getId() !== id) changeSlides(() => editor.Pages.select(id));
     },
@@ -314,6 +365,7 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
       if (component) reorder(component, root().components().length - 1 - position);
     },
 
+    duplicate,
     remove: () => void selectedElement()?.remove(),
     undo() {
       finishLive();
