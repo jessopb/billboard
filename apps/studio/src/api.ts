@@ -1,0 +1,43 @@
+import { projectSchema, type Project, type SlideContent } from '@billboard/schema';
+
+async function send(url: string, init?: RequestInit): Promise<Response> {
+  const response = await fetch(url, init);
+  if (response.ok) return response;
+  const body = await response.json().catch(() => null);
+  throw new Error(body?.error ?? `The local API answered ${response.status}.`);
+}
+
+const request = async (url: string, init?: RequestInit): Promise<unknown> => (await send(url, init)).json();
+
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+export const loadProject = async () => projectSchema.parse(await request('/api/project'));
+export const saveProject = (project: Project) => request('/api/project', json('PUT', project));
+export const publish = (project: Project, slides: SlideContent[]) => request('/api/publish', json('POST', { project, slides }));
+
+export async function uploadImage(file: File): Promise<{ src: string; width: number; height: number }> {
+  const type = file.type.startsWith('image/') ? file.type : 'image/unknown';
+  const { src } = (await request('/api/assets', { method: 'POST', headers: { 'content-type': type }, body: file })) as { src: string };
+  const image = new Image();
+  image.src = src;
+  await image.decode();
+  return { src, width: image.naturalWidth, height: image.naturalHeight };
+}
+
+export const importBundle = async (file: File) =>
+  projectSchema.parse(await request('/api/import', { method: 'POST', headers: { 'content-type': 'application/zip' }, body: file }));
+
+/** Downloads the published presentation. */
+export async function exportBundle(): Promise<void> {
+  const response = await send('/api/export');
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(await response.blob());
+  link.download = /filename="(.+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? 'presentation.zip';
+  link.click();
+  // Give the browser time to start the download.
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}

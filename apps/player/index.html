@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Billboard Player</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+      iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; visibility: hidden; }
+      iframe.showing { visibility: visible; }
+      #message { display: grid; place-content: center; height: 100%; color: #aaa; font: 3vw system-ui, sans-serif; text-align: center; }
+    </style>
+  </head>
+  <body>
+    <div id="message">Starting…</div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

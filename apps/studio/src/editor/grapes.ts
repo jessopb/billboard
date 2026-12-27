@@ -1,0 +1,238 @@
+import grapesjs, { type Component, type ProjectData } from 'grapesjs';
+import 'grapesjs/dist/css/grapes.min.css';
+import './editor.css';
+import { SLIDE_ROOT_CLASS, slideBaseCss } from '@billboard/renderer';
+import { ELEMENT_TYPES, kindOf, registerElements } from './elements.ts';
+import { fixSnapping } from './snapping.ts';
+import type { EditorOptions, ElementInfo, ElementKind, SelectedElement, SlideEditor } from './index.ts';
+
+const ENGINE = 'grapesjs';
+
+export function createGrapesEditor({ container, canvas, document, onState, onEdit }: EditorOptions): SlideEditor {
+  if (document.engine !== ENGINE) throw new Error(`Unsupported editor document: ${document.engine}`);
+
+  const editor = grapesjs.init({
+    container,
+    height: '100%',
+    width: '100%',
+    // GrapesJS defaults that contact other servers.
+    telemetry: false,
+    cssIcons: '',
+    storageManager: false,
+    // Studio supplies its own panels.
+    customUI: true,
+    panels: { defaults: [] },
+    dragMode: 'absolute',
+    // An absolute-mode drag moves only one element, so don't offer multi-selection yet.
+    multipleSelection: false,
+    // The same base styles as the exported slide, in place of GrapesJS's own.
+    protectedCss: '',
+    canvas: { frameStyle: slideBaseCss(canvas), infiniteCanvas: true },
+    deviceManager: {
+      default: 'slide',
+      // widthMedia is blank so positions are never saved inside a media query.
+      devices: [{ id: 'slide', name: 'Slide', width: `${canvas.width}px`, height: `${canvas.height}px`, widthMedia: '' }],
+    },
+    richTextEditor: {
+      actions: ['bold', 'italic', 'underline', 'strikethrough'],
+      // Paste words only. Copied web pages bring tables and images hosted on other sites.
+      onPaste({ ev }: { ev: ClipboardEvent }) {
+        ev.preventDefault();
+        const text = ev.clipboardData?.getData('text/plain') ?? '';
+        (ev.target as Node).ownerDocument?.execCommand('insertText', false, text);
+      },
+    },
+    plugins: [registerElements, fixSnapping],
+    projectData: document.data as ProjectData,
+  });
+
+  const root = () => editor.getWrapper()!;
+  const elements = () => root().components().models.filter((c) => kindOf(c.get('type')!));
+  const find = (id: string) => elements().find((c) => c.getId() === id);
+  const selectedElement = () => {
+    const component = editor.getSelected();
+    return component && kindOf(component.get('type')!) ? component : undefined;
+  };
+
+  function info(component: Component): ElementInfo {
+    const kind = kindOf(component.get('type')!)!;
+    const text = kind === 'text' ? component.getEl()?.textContent?.trim() : '';
+    return { id: component.getId(), kind, label: text || component.getName() };
+  }
+
+  function describe(component: Component): SelectedElement | null {
+    const el = component.getEl();
+    if (!el) return null;
+    const style = el.ownerDocument.defaultView!.getComputedStyle(el);
+    return {
+      ...info(component),
+      x: Math.round(el.offsetLeft),
+      y: Math.round(el.offsetTop),
+      width: Math.round(el.offsetWidth),
+      height: Math.round(el.offsetHeight),
+      fontSize: Math.round(parseFloat(style.fontSize)),
+      bold: Number(style.fontWeight) >= 600,
+      align: style.textAlign,
+      color: toHex(style.color),
+      background: toHex(style.backgroundColor),
+    };
+  }
+
+  let ready = false;
+  let scheduled = 0;
+  function emitState(): void {
+    cancelAnimationFrame(scheduled);
+    // Wait a frame, so that measurements include the change that triggered this.
+    scheduled = requestAnimationFrame(() => {
+      const selected = selectedElement();
+      onState({ layers: elements().map(info).reverse(), selected: selected ? describe(selected) : null });
+    });
+  }
+
+  function fit(): void {
+    editor.Canvas.fitViewport({ gap: 40 });
+    editor.refresh({ tools: true });
+  }
+
+  /** The slide itself is the page, not an element. */
+  function prepareRoot(): void {
+    root().set({ selectable: false, hoverable: false, highlightable: false, stylable: false, removable: false, copyable: false });
+    root().getEl()?.classList.add(SLIDE_ROOT_CLASS);
+  }
+
+  editor.on('component:selected component:deselected component:add component:remove component:styleUpdate component:resize rte:disable undo redo', emitState);
+  // The change counter resets on load, so it marks real edits only.
+  editor.on('update', () => ready && onEdit());
+  editor.on('canvas:frame:load:body', prepareRoot);
+  // GrapesJS sets this private flag to swallow the click after a drag. Chrome doesn't send
+  // that click for direct drags, so the flag would swallow the user's next one instead.
+  editor.on('component:drag:end', () => setTimeout(() => editor.getModel().unset('_cmpDrag')));
+
+  /** GrapesJS would also undo slide changes, so history covers only the open slide. */
+  function changeSlides(change: () => unknown): void {
+    editor.select();
+    editor.UndoManager.skip(change);
+    editor.UndoManager.clear();
+    prepareRoot();
+    emitState();
+    onEdit();
+  }
+
+  function addElement(kind: ElementKind, width: number, height: number | null, props: object, style: object = {}): void {
+    const [added] = root().append({
+      type: ELEMENT_TYPES[kind],
+      ...props,
+      style: {
+        position: 'absolute',
+        left: `${Math.round((canvas.width - width) / 2)}px`,
+        top: `${Math.round((canvas.height - (height ?? 100)) / 2)}px`,
+        width: `${width}px`,
+        ...(height === null ? {} : { height: `${height}px` }),
+        ...style,
+      },
+    });
+    if (added) editor.select(added);
+  }
+
+  const nudge = (dx: number, dy: number) => () => {
+    const component = selectedElement();
+    const el = component?.getEl();
+    if (component && el && !editor.getEditing()) {
+      component.addStyle({ left: `${el.offsetLeft + dx}px`, top: `${el.offsetTop + dy}px` });
+      editor.refresh({ tools: true });
+    }
+  };
+  const directions = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] } as const;
+  for (const [key, [dx, dy]] of Object.entries(directions)) {
+    editor.Keymaps.add(`slide:nudge-${key}`, key, nudge(dx, dy), { prevent: true });
+    editor.Keymaps.add(`slide:nudge-${key}-far`, `shift+${key}`, nudge(dx * 10, dy * 10), { prevent: true });
+  }
+  // GrapesJS maps these letters to tree navigation, which has no meaning on a slide.
+  for (const id of ['core:component-next', 'core:component-prev', 'core:component-enter', 'core:component-exit']) {
+    editor.Keymaps.remove(id);
+  }
+
+  const resizeObserver = new ResizeObserver(() => ready && fit());
+  editor.onReady(() => {
+    prepareRoot();
+    fit();
+    ready = true;
+    resizeObserver.observe(container);
+    emitState();
+  });
+
+  return {
+    async finishEditing() {
+      const view = editor.getEditing()?.getView() as { disableEditing?(): Promise<void> } | undefined;
+      await view?.disableEditing?.();
+      // GrapesJS reports the change slightly later.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    },
+    getDocument: () => ({ engine: ENGINE, data: editor.getProjectData() }),
+
+    exportSlides: () =>
+      editor.Pages.getAll().map((page) => {
+        const component = page.getMainComponent();
+        return {
+          id: page.getId(),
+          html: component.getInnerHTML(),
+          css: editor.getCss({ component, avoidProtected: true }) ?? '',
+        };
+      }),
+
+    addText: () => addElement('text', 800, null, { components: [{ type: 'textnode', content: 'Double-click to edit' }] }, { 'font-size': '72px' }),
+    addShape: () => addElement('shape', 600, 400, {}, { 'background-color': '#f2c14e' }),
+    addImage({ src, width, height }) {
+      const scale = Math.min(1, (canvas.width * 0.6) / width, (canvas.height * 0.6) / height);
+      addElement('image', Math.round(width * scale), Math.round(height * scale), { attributes: { src, alt: '' } });
+    },
+
+    addSlide() {
+      const id = `slide-${crypto.randomUUID()}`;
+      changeSlides(() => editor.Pages.add({ id }, { select: true }));
+      return id;
+    },
+    openSlide(id) {
+      if (editor.Pages.getSelected()?.getId() !== id) changeSlides(() => editor.Pages.select(id));
+    },
+    removeSlide: (id) => changeSlides(() => editor.Pages.remove(id)),
+
+    select: (id) => void editor.select(find(id)),
+
+    setStyle(name, value) {
+      selectedElement()?.addStyle({ [name]: value });
+      editor.refresh({ tools: true });
+    },
+
+    moveLayer(move) {
+      const component = selectedElement();
+      if (!component) return;
+      const from = component.index();
+      const last = root().components().length - 1;
+      const to = { front: last, forward: Math.min(from + 1, last), backward: Math.max(from - 1, 0), back: 0 }[move];
+      if (to === from) return;
+      // `at` counts positions before the element is taken out, so moving up needs one more.
+      component.move(root(), { at: to > from ? to + 1 : to });
+      editor.select(component);
+      emitState();
+    },
+
+    remove: () => void selectedElement()?.remove(),
+    undo: () => void editor.UndoManager.undo(),
+    redo: () => void editor.UndoManager.redo(),
+    fit,
+
+    destroy() {
+      ready = false;
+      cancelAnimationFrame(scheduled);
+      resizeObserver.disconnect();
+      editor.destroy();
+    },
+  };
+}
+
+function toHex(color: string): string {
+  const parts = color.match(/[\d.]+/g)?.map(Number) ?? [];
+  if (parts.length < 3 || parts[3] === 0) return '';
+  return `#${parts.slice(0, 3).map((n) => Math.round(n).toString(16).padStart(2, '0')).join('')}`;
+}
