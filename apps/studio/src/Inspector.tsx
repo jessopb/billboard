@@ -1,5 +1,6 @@
-import { useEffect, useState, type RefObject } from 'react';
+import type { RefObject } from 'react';
 import type { EditorState, LayerMove, SlideEditor, StyleName } from './editor/index.ts';
+import { NumberField } from './NumberField.tsx';
 
 const MOVES: [LayerMove, string][] = [['front', 'To front'], ['forward', 'Forward'], ['backward', 'Backward'], ['back', 'To back']];
 
@@ -54,22 +55,5 @@ export function Inspector({ state, editor }: { state: EditorState; editor: RefOb
         </ol>
       </section>
     </aside>
-  );
-}
-
-/** Applies on Enter or when leaving the field, so half-typed numbers never reach the slide. */
-function NumberField({ label, value, min, onCommit }: { label: string; value: number; min?: number; onCommit(value: number): void }) {
-  const [draft, setDraft] = useState(String(value));
-  useEffect(() => setDraft(String(value)), [value]);
-  const commit = () => {
-    const number = Math.round(Number(draft));
-    if (draft.trim() === '' || !Number.isFinite(number) || (min !== undefined && number < min)) setDraft(String(value));
-    else if (number !== value) onCommit(number);
-  };
-  return (
-    <label>
-      {label}
-      <input type="number" value={draft} min={min} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} />
-    </label>
   );
 }

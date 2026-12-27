@@ -1,5 +1,4 @@
-import type { CanvasSize } from '@billboard/schema';
-import type { SlideContent } from '@billboard/renderer';
+import type { CanvasSize, SlideContent } from '@billboard/schema';
 
 /**
  * The Studio's view of the editor. Nothing outside this folder may import GrapesJS
@@ -43,8 +42,15 @@ export interface EditorOptions {
 
 export interface SlideEditor {
   getDocument(): { engine: string; data: Record<string, unknown> };
+  /** Every slide, in no particular order. Playback order belongs to the project. */
   exportSlides(): SlideContent[];
-  add(kind: ElementKind, options?: { src?: string }): void;
+  addText(): void;
+  addShape(): void;
+  addImage(image: { src: string; width: number; height: number }): void;
+  /** Adds an empty slide, opens it and returns its ID. */
+  addSlide(): string;
+  openSlide(id: string): void;
+  removeSlide(id: string): void;
   select(id: string): void;
   setStyle(name: StyleName, value: string): void;
   moveLayer(move: LayerMove): void;

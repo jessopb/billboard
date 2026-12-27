@@ -13,9 +13,9 @@ const box = (page: Page, selector: string) =>
   slide(page).locator(selector).evaluate((el: HTMLElement) => [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight]);
 const layers = (page: Page) => page.getByRole('region', { name: 'Layers' }).getByRole('button').allTextContents();
 
-async function open(page: Page, { fixture = true } = {}) {
-  // Tests that don't save get a fixed project, so they can run in parallel.
-  if (fixture) await page.route('**/api/project', (route) => route.fulfill({ contentType: 'application/json', body: sample }));
+async function open(page: Page) {
+  // A fixed project, so these tests can run in parallel. Tests that save live in publish.spec.ts.
+  await page.route('**/api/project', (route) => route.fulfill({ contentType: 'application/json', body: sample }));
   await page.goto('/');
   await expect(page.getByRole('region', { name: 'Layers' }).getByRole('button')).toHaveCount(4);
 }
@@ -129,7 +129,7 @@ test('added elements can be placed by number, nudged and deleted', async ({ page
 
 test('exported HTML matches the editor pixel for pixel, outside GrapesJS', async ({ page, browser }, info) => {
   // This window size makes the editor show the slide at exactly 100%.
-  await page.setViewportSize({ width: 1920 + 80 + 270, height: 1080 + 80 + 52 });
+  await page.setViewportSize({ width: 1920 + 80 + 270 + 170, height: 1080 + 80 + 52 });
   await open(page);
   expect(await scaleOf(page)).toBeCloseTo(1, 5);
 
@@ -169,22 +169,4 @@ test('exported HTML matches the editor pixel for pixel, outside GrapesJS', async
   writeFileSync(info.outputPath('exported.png'), outside);
   writeFileSync(info.outputPath('diff.png'), PNG.sync.write(diff));
   expect(changed).toBe(0);
-});
-
-test('text edits are saved, survive a reload and use no outside server', async ({ page }) => {
-  const outside: string[] = [];
-  page.on('request', (request) => {
-    if (/^(https?|wss?):/.test(request.url()) && new URL(request.url()).host !== 'localhost:3110') outside.push(request.url());
-  });
-  await open(page, { fixture: false });
-  await slide(page).locator('#subhead').dblclick();
-  await page.keyboard.press('Control+A');
-  await page.keyboard.type('Fresh bread every morning');
-  // Save while still typing: the edit must not be lost.
-  await button(page, 'Save').click();
-  await expect(page.getByRole('status')).toHaveText('Saved');
-  await page.reload();
-  await expect(slide(page).locator('#subhead')).toHaveText('Fresh bread every morning');
-  expect(await box(page, '#subhead')).toEqual([140, 660, 780, 67]);
-  expect(outside).toEqual([]);
 });

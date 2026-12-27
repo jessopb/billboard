@@ -1,25 +1,34 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { projectSchema, type Project } from '@billboard/schema';
+import type { Project, Slide } from '@billboard/schema';
 import { buildSlideDocument } from '@billboard/renderer';
+import { loadProject, publish, saveProject, uploadImage } from './api.ts';
 import { createSlideEditor, type EditorState, type SlideEditor } from './editor/index.ts';
 import { Inspector } from './Inspector.tsx';
 import { Preview } from './Preview.tsx';
+import { Slides } from './Slides.tsx';
 
 export function App() {
   const [project, setProject] = useState<Project | null>(null);
+  const [slides, setSlides] = useState<Slide[]>([]);
+  const [openId, setOpenId] = useState('');
   const [state, setState] = useState<EditorState>({ layers: [], selected: null });
   const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
   const container = useRef<HTMLDivElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const editor = useRef<SlideEditor | null>(null);
+  const edited = useCallback(() => setStatus('Unsaved changes'), []);
 
   useEffect(() => {
-    fetch('/api/project')
-      .then(async (response) => {
-        if (!response.ok) throw new Error(`the local API answered ${response.status}`);
-        setProject(projectSchema.parse(await response.json()));
-      })
-      .catch((error: Error) => setStatus(`Could not open the project: ${error.message}`));
+    loadProject().then(
+      (loaded) => {
+        setSlides(loaded.slides);
+        setOpenId(loaded.slides[0]!.id);
+        setProject(loaded);
+      },
+      (error: Error) => setStatus(`Could not open the project: ${error.message}`),
+    );
   }, []);
 
   useEffect(() => {
@@ -29,34 +38,61 @@ export function App() {
       canvas: project.canvas,
       document: project.editorDocument,
       onState: setState,
-      onEdit: () => setStatus('Unsaved changes'),
+      onEdit: edited,
     });
     editor.current = instance;
     return () => {
       editor.current = null;
       instance.destroy();
     };
-  }, [project]);
+  }, [project, edited]);
 
-  const save = useCallback(async () => {
-    if (!project || !editor.current) return;
-    setStatus('Saving…');
+  /** Runs one task at a time and shows how it went. */
+  const run = async (doing: string, done: string, failed: string, task: () => Promise<unknown>) => {
+    setBusy(true);
+    setStatus(doing);
     try {
-      const response = await fetch('/api/project', {
-        method: 'PUT',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ...project, editorDocument: editor.current.getDocument() }),
-      });
-      if (!response.ok) throw new Error(`the local API answered ${response.status}`);
-      setStatus('Saved');
+      await task();
+      setStatus(done);
     } catch (error) {
-      setStatus(`Not saved: ${(error as Error).message}`);
+      setStatus(`${failed}: ${(error as Error).message}`);
+    } finally {
+      setBusy(false);
     }
-  }, [project]);
+  };
+
+  const currentProject = (): Project => ({ ...project!, slides, editorDocument: editor.current!.getDocument() });
+  const save = () => run('Saving…', 'Saved', 'Not saved', () => saveProject(currentProject()));
+  const saveAndPublish = () =>
+    run('Publishing…', 'Published', 'Not published', async () => {
+      const saved = currentProject();
+      await saveProject(saved);
+      await publish(saved, editor.current!.exportSlides());
+    });
+  const addImage = (file: File) =>
+    run('Uploading…', 'Unsaved changes', 'Image not added', async () => editor.current?.addImage(await uploadImage(file)));
 
   const openPreview = () => {
-    const slide = editor.current?.exportSlides()[0];
+    const slide = editor.current?.exportSlides().find(({ id }) => id === openId);
     if (slide && project) setPreview(buildSlideDocument(slide, project.canvas));
+  };
+
+  const openSlide = (id: string) => {
+    editor.current?.openSlide(id);
+    setOpenId(id);
+  };
+  const addSlide = () => {
+    const id = editor.current!.addSlide();
+    setSlides([...slides, { id, name: `Slide ${slides.length + 1}`, durationMs: 8000 }]);
+    setOpenId(id);
+  };
+  const removeSlide = (id: string) => {
+    if (!confirm('Delete this slide? This cannot be undone.')) return;
+    const index = slides.findIndex((slide) => slide.id === id);
+    const rest = slides.filter((slide) => slide.id !== id);
+    openSlide(rest[Math.min(index, rest.length - 1)]!.id);
+    editor.current!.removeSlide(id);
+    setSlides(rest);
   };
 
   return (
@@ -64,18 +100,43 @@ export function App() {
       <header>
         <strong>{project?.title ?? 'Billboard'}</strong>
         <div className="group">
-          <button onClick={() => editor.current?.add('text')}>Add text</button>
-          <button onClick={() => editor.current?.add('image', { src: 'assets/sample.png' })}>Add image</button>
-          <button onClick={() => editor.current?.add('shape')}>Add shape</button>
+          <button onClick={() => editor.current?.addText()}>Add text</button>
+          <button disabled={busy} onClick={() => picker.current?.click()}>Add image</button>
+          <button onClick={() => editor.current?.addShape()}>Add shape</button>
+          <input
+            ref={picker}
+            type="file"
+            hidden
+            aria-label="Image file"
+            accept="image/png,image/jpeg,image/gif,image/webp"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) void addImage(file);
+            }}
+          />
         </div>
         <div className="group">
           <button onClick={() => editor.current?.undo()}>Undo</button>
           <button onClick={() => editor.current?.redo()}>Redo</button>
         </div>
         <span className="status" role="status">{status}</span>
+        <a href="/player/" target="_blank" rel="noreferrer">Open player</a>
         <button onClick={openPreview}>Preview</button>
-        <button className="primary" onClick={save}>Save</button>
+        <button disabled={busy || !project} onClick={save}>Save</button>
+        <button disabled={busy || !project} className="primary" onClick={saveAndPublish}>Publish</button>
       </header>
+      <Slides
+        slides={slides}
+        openId={openId}
+        onOpen={openSlide}
+        onAdd={addSlide}
+        onRemove={removeSlide}
+        onChange={(changed) => {
+          setSlides(changed);
+          edited();
+        }}
+      />
       <main ref={container} />
       <Inspector state={state} editor={editor} />
       {preview && project && <Preview html={preview} canvas={project.canvas} onClose={() => setPreview(null)} />}

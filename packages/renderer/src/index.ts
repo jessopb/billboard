@@ -1,12 +1,4 @@
-import type { CanvasSize } from '@billboard/schema';
-
-/** What the editor hands over for one slide. No editor-specific data. */
-export interface SlideContent {
-  id: string;
-  /** Markup placed inside the slide root. */
-  html: string;
-  css: string;
-}
+import type { CanvasSize, SlideContent } from '@billboard/schema';
 
 export const SLIDE_ROOT_CLASS = 'slide-root';
 
@@ -26,15 +18,18 @@ html, body { margin: 0; padding: 0; width: ${width}px; height: ${height}px; over
 
 const CSP = "default-src 'none'; img-src 'self' data:; font-src 'self'; style-src 'unsafe-inline'";
 
-/** Builds a standalone page for one slide. It needs no scripts and no editor runtime. */
-export function buildSlideDocument(slide: SlideContent, canvas: CanvasSize): string {
+/**
+ * Builds a standalone page for one slide. It needs no scripts and no editor runtime.
+ * `base` is where `assets/` lives, relative to the page.
+ */
+export function buildSlideDocument(slide: SlideContent, canvas: CanvasSize, base?: '../'): string {
   // Stop slide CSS from closing its own <style> element.
   const css = slide.css.replace(/<\/style/gi, '<\\/style');
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="${CSP}">
+<meta http-equiv="Content-Security-Policy" content="${CSP}">${base ? `\n<base href="${base}">` : ''}
 <style>${slideBaseCss(canvas)}</style>
 <style>${css}</style>
 </head>

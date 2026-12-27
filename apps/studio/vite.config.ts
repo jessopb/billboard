@@ -1,18 +1,9 @@
-import path from 'node:path';
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { playerProxy, ports, serverOptions } from '../../vite.shared.ts';
 
-// Reads the repository's .env; real environment variables win.
-const env = loadEnv('', path.resolve(import.meta.dirname, '../..'), 'BILLBOARD_');
-const api = `http://127.0.0.1:${env.BILLBOARD_API_PORT ?? 3002}`;
-
-const server = {
-  port: Number(env.BILLBOARD_STUDIO_PORT ?? 3000),
-  strictPort: true,
-  // Extra hostnames, for reaching Studio through a reverse proxy.
-  allowedHosts: (env.BILLBOARD_ALLOWED_HOSTS ?? '').split(',').map((host) => host.trim()).filter(Boolean),
-  proxy: { '/api': api, '/assets': api },
-};
+// The Player is also reachable at /player/ here, so one address is enough for both.
+const server = serverOptions(ports.studio, playerProxy);
 
 export default defineConfig({
   plugins: [react()],

@@ -14,17 +14,20 @@ Status: **proposed** (not yet used in code), **accepted**, or **superseded**.
 | 6 | Slide order, duration and transitions live in our model, keyed by slide ID, not inside GrapesJS data | The Player and manifest can use them without understanding GrapesJS | accepted |
 | 7 | Slides are fixed-size canvases (default 1920×1080) with absolutely positioned elements, scaled as a whole by the renderer | Signage needs free placement and identical output at any screen size; GrapesJS defaults to flowing web-page layout | accepted |
 | 8 | Each slide renders in an iframe with `sandbox` set and neither `allow-scripts` nor `allow-same-origin` | Isolates slide content from the management UI and API | accepted |
-| 9 | A revision has an opaque unique ID; the central service may add a display number | IDs decide whether to update, and remain unique when bundles move between machines | proposed |
+| 9 | A revision has an opaque unique ID; the central service may add a display number | IDs decide whether to update, and remain unique when bundles move between machines | accepted |
 | 10 | Only `apps/studio/src/editor/` may use GrapesJS; the schema stores its data as an opaque document tagged with the engine name | The editor can change without changing the presentation format | accepted |
 | 11 | The editor canvas and the exported slide share one base stylesheet, in `packages/renderer` | This is what keeps the two identical | accepted |
 | 12 | Browser tests run against the built Studio | Vite allows one dev server per project, so tests would otherwise clash with `npm run dev` | accepted |
+| 13 | The Player loads all slides of a revision up front and only toggles which is visible | Playback needs no further requests, so a service restart can't blank the screen. Very large presentations will use more memory | accepted |
+| 14 | Studio also serves the Player at `/player/` | One address is enough behind a reverse proxy, as it will be on the NUC | accepted |
+| 15 | Publish also activates, for now | Quickest way to see a change on screen. CLAUDE.md treats them as separate steps, which 3.3 will restore | accepted |
 
 ### Consequences to watch
 
 - **#7:** Works well, after fixing three GrapesJS 0.23 behaviours in the editor folder: the first click after a drag was ignored, snapping missed its guide unless zoom was 100%, and the slide size animated on load. The first two fixes rely on GrapesJS internals, so rerun `npm run test:e2e` after upgrading it.
 - **#7:** GrapesJS drags only one element at a time in this mode, so multi-selection is off for now.
 - **Offline:** GrapesJS by default sends telemetry and loads an icon font from a CDN. Both are switched off.
-- **Fonts:** Slides use the system's Arial or Liberation Sans, so text could wrap differently on a NUC with other fonts. Bundle fonts before publishing (3.2).
+- **Fonts:** Slides use the system's Arial or Liberation Sans, so text could wrap differently on a NUC with other fonts. Fonts must be bundled before installing on a NUC.
 - **#8:** A sandboxed iframe has an opaque origin. Images load normally (verified); bundled fonts will need CORS headers from the local service.
 
 ## Open questions

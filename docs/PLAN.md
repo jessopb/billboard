@@ -2,7 +2,9 @@
 
 Milestones match `BILLBOARD_SPEC.md`, which holds the full acceptance criteria. Steps are detailed for the near milestones only; later ones get broken down when reached.
 
-**Next: step 1.2**
+The owner asked for the full path early, so 1.2 and the core of M2 and M3 were built ahead of the finishing work.
+
+**Next: step 3.4**, then M4. 1.4 can fit in wherever it helps.
 
 ## M1. Scaffold and editor
 
@@ -11,21 +13,22 @@ Milestones match `BILLBOARD_SPEC.md`, which holds the full acceptance criteria. 
   - Verified: exported HTML, opened as a plain page with JavaScript off, matches the editor with zero differing pixels.
   - Verified: a fresh copy starts with `npm ci && npm run dev`.
   - Not yet checked: other browsers, and hot reload while editing.
-- [ ] **1.2 Images and editing gaps.** Upload images to local storage and choose them in Studio. Add a real slide background, multi-selection drag, and visible snap lines.
-- [ ] **1.3 Reset and docs.** `npm run reset` for development data only, `.env.example`, `README.md`, lint, and a browser smoke test.
+- [x] **1.2 Image upload.** PNG, JPEG, GIF and WebP up to 25 MB, recognised by content and stored once each.
+- [ ] **1.3 Reset and docs.** `npm run reset` for development data only, `.env.example`, `README.md`, lint, and a browser smoke test. README, `.env.example` and browser tests are done; reset and lint are not.
+- [ ] **1.4 Editing gaps.** A real slide background, multi-selection drag, visible snap lines, renaming slides, and reusing uploaded images.
 
 ## M2. Slides and player
 
-- [ ] **2.1 Renderer.** `packages/renderer`: sandboxed iframe, proportional scaling, letterboxing.
-- [ ] **2.2 Player.** Loops a fixture bundle. An automated check confirms GrapesJS is not in its build.
-- [ ] **2.3 Slide management.** Add, delete, reorder and set durations.
-- [ ] **2.4 Preview.** Studio preview uses the shared renderer; a screenshot test compares it with the Player.
+- [x] **2.1 Renderer.** Slides in locked-down iframes, scaled in proportion and letterboxed.
+- [x] **2.2 Player.** Loops the active revision. It loads every slide first, so playback continues with the network off (tested).
+- [x] **2.3 Slide management.** Add, delete, reorder and set durations. Undo covers only the open slide.
+- [ ] **2.4 Preview.** Studio previews the open slide only. Add a full preview with timing, and a screenshot comparison with the Player.
 
 ## M3. Publishing and persistence
 
 - [ ] **3.1 Storage.** SQLite metadata, multiple projects, drafts separate from revisions.
-- [ ] **3.2 Publish.** Generate slide HTML/CSS, bundle assets, write the manifest with checksums, and reject external references.
-- [ ] **3.3 Activate.** Switch the active revision atomically and keep the previous one; the Player changes over at a slide boundary.
+- [x] **3.2 Publish.** Self-contained, immutable revisions with a manifest and checksums; external references are rejected. Bundled fonts are still to do.
+- [ ] **3.3 Activate.** Publishing activates a revision atomically, and the Player changes over between slides. Still to do: choose or roll back to an earlier revision, and clean up old ones. Original scope: switch the active revision atomically and keep the previous one; the Player changes over at a slide boundary.
 - [ ] **3.4 Export and import.** ZIP round trip, with tests for path traversal, bad checksums, oversized archives and unknown schema versions.
 - [ ] **3.5 Offline check.** Edit, publish and play with external networking disabled.
 

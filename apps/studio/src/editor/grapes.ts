@@ -100,6 +100,32 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
   // that click for direct drags, so the flag would swallow the user's next one instead.
   editor.on('component:drag:end', () => setTimeout(() => editor.getModel().unset('_cmpDrag')));
 
+  /** GrapesJS would also undo slide changes, so history covers only the open slide. */
+  function changeSlides(change: () => unknown): void {
+    editor.select();
+    editor.UndoManager.skip(change);
+    editor.UndoManager.clear();
+    prepareRoot();
+    emitState();
+    onEdit();
+  }
+
+  function addElement(kind: ElementKind, width: number, height: number | null, props: object, style: object = {}): void {
+    const [added] = root().append({
+      type: ELEMENT_TYPES[kind],
+      ...props,
+      style: {
+        position: 'absolute',
+        left: `${Math.round((canvas.width - width) / 2)}px`,
+        top: `${Math.round((canvas.height - (height ?? 100)) / 2)}px`,
+        width: `${width}px`,
+        ...(height === null ? {} : { height: `${height}px` }),
+        ...style,
+      },
+    });
+    if (added) editor.select(added);
+  }
+
   const nudge = (dx: number, dy: number) => () => {
     const component = selectedElement();
     const el = component?.getEl();
@@ -140,24 +166,22 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
         };
       }),
 
-    add(kind, options = {}) {
-      const size = { text: [800, 0], image: [600, 600], shape: [600, 400] }[kind] as [number, number];
-      const [added] = root().append({
-        type: ELEMENT_TYPES[kind],
-        ...(kind === 'text' ? { content: 'Double-click to edit' } : {}),
-        ...(kind === 'image' ? { attributes: { src: options.src, alt: '' } } : {}),
-        style: {
-          position: 'absolute',
-          left: `${(canvas.width - size[0]) / 2}px`,
-          top: `${(canvas.height - (size[1] || 100)) / 2}px`,
-          width: `${size[0]}px`,
-          ...(size[1] ? { height: `${size[1]}px` } : {}),
-          ...(kind === 'text' ? { 'font-size': '72px' } : {}),
-          ...(kind === 'shape' ? { 'background-color': '#f2c14e' } : {}),
-        },
-      });
-      if (added) editor.select(added);
+    addText: () => addElement('text', 800, null, { content: 'Double-click to edit' }, { 'font-size': '72px' }),
+    addShape: () => addElement('shape', 600, 400, {}, { 'background-color': '#f2c14e' }),
+    addImage({ src, width, height }) {
+      const scale = Math.min(1, (canvas.width * 0.6) / width, (canvas.height * 0.6) / height);
+      addElement('image', Math.round(width * scale), Math.round(height * scale), { attributes: { src, alt: '' } });
     },
+
+    addSlide() {
+      const id = `slide-${crypto.randomUUID()}`;
+      changeSlides(() => editor.Pages.add({ id }, { select: true }));
+      return id;
+    },
+    openSlide(id) {
+      if (editor.Pages.getSelected()?.getId() !== id) changeSlides(() => editor.Pages.select(id));
+    },
+    removeSlide: (id) => changeSlides(() => editor.Pages.remove(id)),
 
     select: (id) => void editor.select(find(id)),
 

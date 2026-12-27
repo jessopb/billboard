@@ -2,7 +2,7 @@
 
 Local-first digital signage: design slides in a browser and loop them fullscreen on a store TV, with no internet needed. See `BILLBOARD_SPEC.md` for the brief and `docs/PLAN.md` for progress.
 
-So far there is a single-slide editor with preview and save. The Player, publishing and device setup don't exist yet.
+You can design slides, upload images, publish, and watch the result loop in the Player. Export/import, device setup and remote management don't exist yet.
 
 ## Run it
 
@@ -13,19 +13,22 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000. The local API runs on port 3002. The first launch creates a sample project in `data/dev/`, which Git ignores.
+- Studio: http://localhost:3000
+- Player: http://localhost:3000/player/ (or port 3001 directly)
+
+Press **Publish** in Studio and the Player picks up the change within a few seconds. Saving alone never changes what is playing. The local API runs on port 3002. The first launch creates a sample project in `data/dev/`, which Git ignores.
 
 ## Commands
 
 | Command | Does |
 | --- | --- |
-| `npm run dev` | Runs Studio and the local API with live reload |
-| `npm run dev:studio`, `npm run dev:api` | Runs one of them |
+| `npm run dev` | Runs Studio, the Player and the local API with live reload |
+| `npm run dev:studio`, `npm run dev:player`, `npm run dev:api` | Runs one of them |
 | `npm run typecheck` | Checks types |
 | `npm test` | Runs the unit and API tests |
 | `npx playwright install chromium` | One-time browser download for the next command |
-| `npm run test:e2e` | Builds Studio and tests it in a real browser; uses its own ports and data |
-| `npm run build` | Builds Studio into `apps/studio/dist/` |
+| `npm run test:e2e` | Builds both apps and tests them in a real browser; uses its own ports and data |
+| `npm run build` | Builds both apps into their `dist/` folders |
 
 ## Settings
 

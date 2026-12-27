@@ -28,3 +28,22 @@ export const projectSchema = z.object({
 export type CanvasSize = z.infer<typeof canvasSchema>;
 export type Slide = z.infer<typeof slideSchema>;
 export type Project = z.infer<typeof projectSchema>;
+
+/** One slide's playback markup, as produced by the editor. No editor-specific data. */
+export const slideContentSchema = z.object({ id: z.string().min(1), html: z.string(), css: z.string() });
+
+/** Describes one immutable published revision. Paths are relative to the revision folder. */
+export const manifestSchema = z.object({
+  schemaVersion: z.literal(1),
+  presentationId: z.string().min(1),
+  revisionId: z.uuid(),
+  title: z.string(),
+  publishedAt: z.iso.datetime(),
+  canvas: canvasSchema,
+  slides: z.array(z.object({ id: z.string(), path: z.string(), durationMs: z.int().positive() })).min(1),
+  /** Every other file in the revision, with its SHA-256 checksum. */
+  files: z.array(z.object({ path: z.string(), sha256: z.string() })),
+});
+
+export type SlideContent = z.infer<typeof slideContentSchema>;
+export type Manifest = z.infer<typeof manifestSchema>;
