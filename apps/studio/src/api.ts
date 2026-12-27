@@ -1,4 +1,4 @@
-import { projectSchema, templateSchema, type Project, type SlideContent, type Template } from '@billboard/schema';
+import { projectSchema, templateSchema, versionSchema, type Project, type SlideContent, type Template } from '@billboard/schema';
 
 async function send(url: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(url, init);
@@ -18,6 +18,10 @@ const json = (method: string, body: unknown): RequestInit => ({
 export const loadProject = async () => projectSchema.parse(await request('/api/project'));
 export const saveProject = (project: Project) => request('/api/project', json('PUT', project));
 export const publish = (project: Project, slides: SlideContent[]) => request('/api/publish', json('POST', { project, slides }));
+
+export const loadVersions = async () => versionSchema.array().parse(await request('/api/revisions'));
+export const showVersion = (revisionId: string) => request('/api/active', json('PUT', { revisionId }));
+export const deleteVersion = (revisionId: string) => request(`/api/revisions/${revisionId}`, { method: 'DELETE' });
 
 export const loadTemplates = async () => templateSchema.array().parse(await request('/api/templates'));
 export const saveTemplate = (template: Omit<Template, 'id'>) => request('/api/templates', json('POST', template));

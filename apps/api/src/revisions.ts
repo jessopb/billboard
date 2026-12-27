@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { copyFile, link, mkdir, readFile, rename, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { copyFile, link, mkdir, readdir, readFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { checkEditorDocument, listFonts, listImages } from '@billboard/editor-document';
 import { fontFiles } from '@billboard/fonts';
 import { buildSlideDocument } from '@billboard/renderer';
-import { manifestSchema, type Manifest, type Project, type SlideContent } from '@billboard/schema';
+import { manifestSchema, type Manifest, type Project, type SlideContent, type Version } from '@billboard/schema';
+import { z } from 'zod';
 import { InputError } from './errors.ts';
 import { sha256, sha256File, writeAtomic, writeDurable } from './files.ts';
 
@@ -80,15 +82,62 @@ export async function publish(dataDir: string, fontsDir: string, project: Projec
   }
 }
 
-/** The active revision's manifest, or null when nothing has been published. */
-export async function readActive(dataDir: string): Promise<Manifest | null> {
-  let active: string;
+const readManifest = async (dataDir: string, revisionId: string): Promise<Manifest> =>
+  manifestSchema.parse(JSON.parse(await readFile(path.join(dataDir, 'revisions', revisionId, 'manifest.json'), 'utf8')));
+
+async function activeId(dataDir: string): Promise<string | null> {
   try {
-    active = await readFile(path.join(dataDir, 'active.json'), 'utf8');
+    return (JSON.parse(await readFile(path.join(dataDir, 'active.json'), 'utf8')) as { revisionId: string }).revisionId;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
   }
-  const { revisionId } = JSON.parse(active) as { revisionId: string };
-  return manifestSchema.parse(JSON.parse(await readFile(path.join(dataDir, 'revisions', revisionId, 'manifest.json'), 'utf8')));
+}
+
+/** The active revision's manifest, or null when nothing has been published. */
+export async function readActive(dataDir: string): Promise<Manifest | null> {
+  const id = await activeId(dataDir);
+  return id === null ? null : readManifest(dataDir, id);
+}
+
+/** Every complete revision, newest first. */
+export async function listRevisions(dataDir: string): Promise<Version[]> {
+  const active = await activeId(dataDir);
+  const versions: Version[] = [];
+  for (const name of await readdir(path.join(dataDir, 'revisions'))) {
+    // Skips unfinished revisions, whose names start with a dot.
+    if (!z.uuid().safeParse(name).success) continue;
+    try {
+      const { revisionId, title, publishedAt, canvas, slides } = await readManifest(dataDir, name);
+      versions.push({ revisionId, title, publishedAt, canvas, slides, active: revisionId === active });
+    } catch (error) {
+      // One damaged revision must not hide the others.
+      console.warn(`Skipped the revision ${name}:`, (error as Error).message);
+    }
+  }
+  return versions.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+}
+
+/** Puts an earlier revision back on screen, once every file in it has been checked. */
+export async function activate(dataDir: string, id: string): Promise<void> {
+  const folder = path.join(dataDir, 'revisions', z.uuid().parse(id));
+  if (!existsSync(folder)) throw new InputError('That version no longer exists.', 404);
+  try {
+    const { files } = await readManifest(dataDir, id);
+    for (const file of files) if ((await sha256File(path.join(folder, file.path))) !== file.sha256) throw new Error(`${file.path} was changed`);
+  } catch (error) {
+    console.warn(`Refused to activate ${id}:`, (error as Error).message);
+    throw new InputError("That version is damaged, so it can't be shown.");
+  }
+  await writeAtomic(path.join(dataDir, 'active.json'), JSON.stringify({ revisionId: id }));
+}
+
+export async function deleteRevision(dataDir: string, id: string): Promise<void> {
+  const folder = path.join(dataDir, 'revisions', z.uuid().parse(id));
+  if (id === (await activeId(dataDir))) throw new InputError("This version is on the screen, so it can't be deleted.");
+  if (!existsSync(folder)) return;
+  // Renamed first, so a power cut can't leave half a revision in the list.
+  const doomed = path.join(dataDir, 'revisions', `.tmp-${id}`);
+  await rename(folder, doomed);
+  await rm(doomed, { recursive: true, force: true });
 }

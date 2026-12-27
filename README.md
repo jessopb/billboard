@@ -18,7 +18,7 @@ npm run dev
 
 Press **Publish** in Studio and the Player picks up the change within a few seconds. Saving alone never changes what is playing.
 
-**Export published** downloads the published version, so publish first if you have newer edits. **Import** replaces the slides in Studio; the previous ones are kept in `backups/` inside the data folder. The local API runs on port 3002. The first launch creates a sample project in `data/dev/`, which Git ignores.
+**Export published** downloads the published version, so publish first if you have newer edits. **Import** replaces the slides in Studio; the previous ones are kept in `backups/` inside the data folder. **File > Published versions** puts an earlier version back on screen. The local API runs on port 3002. The first launch creates a sample project in `data/dev/`, which Git ignores.
 
 ## Commands
 

@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from 'react';
-import { Download, FolderOpen, Image, MonitorPlay, Play, Redo2, Save, Shapes, Type, Undo2, Upload, Video } from 'lucide-react';
+import { Download, FolderOpen, History, Image, MonitorPlay, Play, Redo2, Save, Shapes, Type, Undo2, Upload, Video } from 'lucide-react';
 import { FileButton } from './FileButton.tsx';
 import type { SlideEditor } from './editor/index.ts';
 import type { Status } from './useTask.ts';
@@ -15,6 +15,7 @@ interface Props {
   onVideo(file: File): void;
   onImport(file: File): void;
   onExport(): void;
+  onVersions(): void;
   onPreview(): void;
   onSave(): void;
   onPublish(): void;
@@ -56,6 +57,7 @@ export function TopBar({ title, ready, busy, status, hasVideo, editor, ...on }: 
             <Upload />Import…
           </FileButton>
           <button className="quiet" disabled={!ready || busy} onClick={on.onExport}><Download />Export published</button>
+          <button className="quiet" onClick={on.onVersions}><History />Published versions…</button>
         </div>
         <a className="button quiet" href="/player/" target="_blank" rel="noreferrer" title="Open the player in a new tab"><MonitorPlay />Player</a>
         <button className="quiet" disabled={!ready} onClick={on.onPreview}><Play />Preview</button>

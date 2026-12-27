@@ -69,5 +69,11 @@ export const manifestSchema = z.object({
 });
 
 export type SlideContent = z.infer<typeof slideContentSchema>;
+/** A published version, as listed in Studio. */
+export const versionSchema = manifestSchema
+  .pick({ revisionId: true, title: true, publishedAt: true, canvas: true, slides: true })
+  .extend({ active: z.boolean() });
+
+export type Version = z.infer<typeof versionSchema>;
 export type Template = z.infer<typeof templateSchema>;
 export type Manifest = z.infer<typeof manifestSchema>;
