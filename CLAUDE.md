@@ -17,7 +17,7 @@ The whole path works in development: edit, upload images, publish, loop in the P
 - **One renderer.** Studio preview and Player both render through `packages/renderer`. Fix visual differences there, not in either app.
 - **GrapesJS stays in `apps/studio/src/editor/`.** Everything else uses the `SlideEditor` interface there and treats `editorDocument.data` as opaque. A unit test enforces this.
 - **Published revisions are immutable.** Saving a draft never changes what is playing. Publishing creates a new revision; activating one is a separate step.
-- **Slide HTML is untrusted.** Render it only in a sandboxed iframe with a restrictive CSP and no scripts. Validate every bundle import (schema, paths, checksums, size limits).
+- **Slide HTML is untrusted.** Render it only in a sandboxed iframe with a restrictive CSP and no scripts. Validate every bundle import (schema, paths, checksums, size limits). Keep Studio's Content Security Policy strict: it is what stops scripts hidden in imported editor data.
 - **Shared types live in `packages/schema`.** Validate at each boundary: API input, bundle import, reading from disk.
 - **Standalone never depends on central.** Auth and accounts must not leak into local mode.
 - No new framework or infrastructure without a concrete need. Next.js, Electron, queues and microservices are ruled out for the MVP.

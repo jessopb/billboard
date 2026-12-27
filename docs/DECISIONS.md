@@ -21,6 +21,8 @@ Status: **proposed** (not yet used in code), **accepted**, or **superseded**.
 | 13 | The Player loads all slides of a revision up front and only toggles which is visible | Playback needs no further requests, so a service restart can't blank the screen. Very large presentations will use more memory | accepted |
 | 14 | Studio also serves the Player at `/player/` | One address is enough behind a reverse proxy, as it will be on the NUC | accepted |
 | 15 | Publish also activates, for now | Quickest way to see a change on screen. CLAUDE.md treats them as separate steps, which 3.3 will restore | accepted |
+| 16 | Import opens a bundle as the editable draft; the operator then publishes it | Only one project exists so far, and an import should never change the screen by surprise. The bundle's ready-made slide pages are checked but not used; pull and managed modes will install them directly | accepted |
+| 17 | Studio has a strict Content Security Policy, in development too | The editor canvas shares Studio's origin, so scripts hidden in imported slides must be blocked there. It also blocks outside servers | accepted |
 
 ### Consequences to watch
 

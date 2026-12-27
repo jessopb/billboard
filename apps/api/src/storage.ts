@@ -17,7 +17,7 @@ export async function writeAtomic(file: string, content: string | Buffer): Promi
 }
 
 /** Identifies an image by its content; the name and type the browser sends are not trusted. */
-function imageExtension(data: Buffer): string | undefined {
+export function imageExtension(data: Buffer): string | undefined {
   if (data.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'png';
   if (data.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex'))) return 'jpg';
   if (/^GIF8[79]a$/.test(data.toString('latin1', 0, 6))) return 'gif';

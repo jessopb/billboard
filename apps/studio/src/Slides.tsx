@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { Slide } from '@billboard/schema';
 import { NumberField } from './NumberField.tsx';
 
@@ -8,9 +9,10 @@ interface Props {
   onAdd(): void;
   onRemove(id: string): void;
   onChange(slides: Slide[]): void;
+  children?: ReactNode;
 }
 
-export function Slides({ slides, openId, onOpen, onAdd, onRemove, onChange }: Props) {
+export function Slides({ slides, openId, onOpen, onAdd, onRemove, onChange, children }: Props) {
   const index = slides.findIndex((slide) => slide.id === openId);
   const open = slides[index];
   const move = (by: number) => {
@@ -45,6 +47,7 @@ export function Slides({ slides, openId, onOpen, onAdd, onRemove, onChange }: Pr
           <button disabled={slides.length === 1} onClick={() => onRemove(open.id)}>Delete slide</button>
         </section>
       )}
+      {children}
     </nav>
   );
 }

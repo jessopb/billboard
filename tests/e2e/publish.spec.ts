@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { unzipSync } from 'fflate';
 import { PNG } from 'pngjs';
 
 // These share the server's one project, so they must not overlap.
@@ -99,4 +101,51 @@ test('upload → edit → publish → loop → offline → publish again', async
   await button(page, 'Delete slide').click();
   await expect(layers).toHaveCount(4);
   await expect(button(page, 'Delete slide')).toBeDisabled();
+});
+
+test('an exported presentation imports as a new draft', async ({ page }) => {
+  page.on('dialog', (dialog) => dialog.accept());
+  await page.goto('/');
+  const layers = page.getByRole('region', { name: 'Layers' }).getByRole('button');
+  await expect(layers).toHaveCount(4);
+  await button(page, 'Publish').click();
+  await expect(page.getByRole('status')).toHaveText('Published');
+  const slideCount = await page.getByRole('navigation', { name: 'Slides' }).getByRole('listitem').count();
+  const downloading = page.waitForEvent('download');
+  await button(page, 'Export published').click();
+  const file = await (await downloading).path();
+  expect(Object.keys(unzipSync(readFileSync(file)))).toContain('project.json');
+
+  await button(page, 'Add slide').click();
+  await expect(layers).toHaveCount(0);
+  await page.getByLabel('Presentation file').setInputFiles({ name: 'sample.zip', mimeType: 'application/zip', buffer: readFileSync(file) });
+  await expect(page.getByRole('status')).toHaveText(/^Imported/);
+  await expect(page.getByRole('navigation', { name: 'Slides' }).getByRole('listitem')).toHaveCount(slideCount);
+  await expect(layers).toHaveCount(4);
+  await expect.poll(() => page.frameLocator('main iframe.gjs-frame').locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(700);
+
+  await page.getByLabel('Presentation file').setInputFiles({ name: 'bad.zip', mimeType: 'application/zip', buffer: Buffer.from('nope') });
+  await expect(page.getByRole('status')).toHaveText('Not imported: That is not a readable ZIP file.');
+  await expect(layers).toHaveCount(4);
+});
+
+test('scripts hidden in slides never run in Studio', async ({ page }) => {
+  const project = JSON.parse(readFileSync('fixtures/sample/project.json', 'utf8'));
+  const elements = project.editorDocument.data.pages[0].frames[0].component.components;
+  const attack = 'top.document.title = "attacked"';
+  elements.push(
+    { type: 'slide-image', attributes: { id: 'a', src: 'assets/none.png', onerror: attack } },
+    { tagName: 'script', type: 'script', content: attack },
+    { type: 'slide-text', attributes: { id: 'b' }, script: attack, content: `<img src="x" onerror='${attack}'>` },
+    { tagName: 'iframe', attributes: { srcdoc: `<script>${attack}</script>` } },
+  );
+  const blocked: string[] = [];
+  page.on('console', (message) => /content security policy/i.test(message.text()) && blocked.push(message.text()));
+  await page.route('**/api/project', (route) => route.fulfill({ json: project }));
+  await page.goto('/');
+  await expect(page.frameLocator('main iframe.gjs-frame').locator('#b')).toBeAttached();
+  // Proves the attacks were attempted, not just lost along the way.
+  await expect.poll(() => blocked.length).toBeGreaterThan(0);
+  await page.waitForTimeout(500);
+  await expect(page).toHaveTitle('Billboard Studio');
 });

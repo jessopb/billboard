@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Project, Slide } from '@billboard/schema';
 import { buildSlideDocument } from '@billboard/renderer';
-import { loadProject, publish, saveProject, uploadImage } from './api.ts';
+import { exportBundle, importBundle, loadProject, publish, saveProject, uploadImage } from './api.ts';
 import { createSlideEditor, type EditorState, type SlideEditor } from './editor/index.ts';
 import { Inspector } from './Inspector.tsx';
 import { Preview } from './Preview.tsx';
@@ -17,19 +17,22 @@ export function App() {
   const [preview, setPreview] = useState<string | null>(null);
   const container = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const bundlePicker = useRef<HTMLInputElement>(null);
   const editor = useRef<SlideEditor | null>(null);
   const edited = useCallback(() => setStatus('Unsaved changes'), []);
 
+  const show = useCallback((loaded: Project) => {
+    setSlides(loaded.slides);
+    setOpenId(loaded.slides[0]!.id);
+    setProject(loaded);
+  }, []);
+
   useEffect(() => {
     loadProject().then(
-      (loaded) => {
-        setSlides(loaded.slides);
-        setOpenId(loaded.slides[0]!.id);
-        setProject(loaded);
-      },
+      show,
       (error: Error) => setStatus(`Could not open the project: ${error.message}`),
     );
-  }, []);
+  }, [show]);
 
   useEffect(() => {
     if (!project || !container.current) return;
@@ -71,6 +74,16 @@ export function App() {
     });
   const addImage = (file: File) =>
     run('Uploading…', 'Unsaved changes', 'Image not added', async () => editor.current?.addImage(await uploadImage(file)));
+
+  const exportPublished = () => run('Exporting…', 'Exported the published version', 'Not exported', exportBundle);
+  const importFile = (file: File) => {
+    if (!confirm(`Replace the slides in Studio with "${file.name}"?\n\nThe current ones are backed up. The player keeps showing what it has until you publish.`)) return;
+    void run('Importing…', 'Imported. Publish to show it on the player.', 'Not imported', async () => {
+      // Save first, so the backup includes the latest edits.
+      await saveProject(currentProject());
+      show(await importBundle(file));
+    });
+  };
 
   const openPreview = () => {
     const slide = editor.current?.exportSlides().find(({ id }) => id === openId);
@@ -136,7 +149,24 @@ export function App() {
           setSlides(changed);
           edited();
         }}
-      />
+      >
+        <section aria-label="File">
+          <button disabled={busy || !project} onClick={() => bundlePicker.current?.click()}>Import…</button>
+          <button disabled={busy || !project} onClick={exportPublished}>Export published</button>
+          <input
+            ref={bundlePicker}
+            type="file"
+            hidden
+            aria-label="Presentation file"
+            accept=".zip,application/zip"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) importFile(file);
+            }}
+          />
+        </section>
+      </Slides>
       <main ref={container} />
       <Inspector state={state} editor={editor} />
       {preview && project && <Preview html={preview} canvas={project.canvas} onClose={() => setPreview(null)} />}
