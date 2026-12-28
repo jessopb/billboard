@@ -32,7 +32,7 @@ What you publish on the server now appears in this Player. Publishing in the loc
 
 ## Install
 
-If you use d.rymcg.tech, follow [its own guide](../deploy/server/d.ry/billboard/README.md) instead of this section.
+If you use d.rymcg.tech, follow [its own guide](../deploy/server/d.ry/billboard/README.md) instead of this section. It also [creates the first account](../deploy/server/d.ry/billboard/README.md#the-first-account) for you.
 
 You need a Linux server with Docker, a domain name that points to it, and a reverse proxy that provides HTTPS, such as Traefik, Caddy or nginx.
 
@@ -51,7 +51,7 @@ If the proxy itself runs in Docker, connect both to one Docker network instead a
 
 ## Accounts
 
-There is no public sign-up. Add people from the server; you are asked for a password of at least 10 characters:
+There is no public sign-up. Add people from the server, with these commands or with [`make`](../deploy/server/d.ry/billboard/README.md#other-commands) under d.rymcg.tech; you are asked for a password of at least 10 characters:
 
 ```bash
 docker compose exec billboard node /app/central.js add NAME

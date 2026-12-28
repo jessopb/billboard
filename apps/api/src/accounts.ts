@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual, type ScryptOptions } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { InputError } from './errors.ts';
@@ -79,33 +80,46 @@ export class Accounts {
     this.#dataDir = dataDir;
     mkdirSync(dataDir, { recursive: true });
     this.#db = new DatabaseSync(path.join(dataDir, 'central.db'), { timeout: 5000 });
-    this.#db.exec(`
-      PRAGMA journal_mode = WAL;
-      CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL) STRICT;
-      CREATE TABLE IF NOT EXISTS sessions (
-        token TEXT PRIMARY KEY, view TEXT NOT NULL UNIQUE, account TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE, expires INTEGER NOT NULL) STRICT;
-      CREATE TABLE IF NOT EXISTS devices (
-        id TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE, name TEXT NOT NULL,
-        token TEXT NOT NULL UNIQUE, last_seen INTEGER, revision TEXT, error TEXT) STRICT;
-    `);
-    // Later changes to the tables, each applied once. A prepared screen has a setup key and no token yet.
-    const { user_version: version } = this.#db.prepare('PRAGMA user_version').get() as { user_version: number };
-    if (version < 1) {
+    this.#db.exec('PRAGMA journal_mode = WAL');
+    // In one transaction, as a command may open a new database at the same time as the service.
+    this.#transaction(() => {
       this.#db.exec(`
-        BEGIN IMMEDIATE;
-        CREATE TABLE devices_new (
+        CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL) STRICT;
+        CREATE TABLE IF NOT EXISTS sessions (
+          token TEXT PRIMARY KEY, view TEXT NOT NULL UNIQUE, account TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE, expires INTEGER NOT NULL) STRICT;
+        CREATE TABLE IF NOT EXISTS devices (
           id TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE, name TEXT NOT NULL,
-          token TEXT UNIQUE, setup TEXT UNIQUE, setup_until INTEGER, last_seen INTEGER, revision TEXT, error TEXT) STRICT;
-        INSERT INTO devices_new (id, account, name, token, last_seen, revision, error)
-          SELECT id, account, name, token, last_seen, revision, error FROM devices;
-        DROP TABLE devices;
-        ALTER TABLE devices_new RENAME TO devices;
-        PRAGMA user_version = 1;
-        COMMIT;
+          token TEXT NOT NULL UNIQUE, last_seen INTEGER, revision TEXT, error TEXT) STRICT;
       `);
+      // Later changes to the tables, each applied once. A prepared screen has a setup key and no token yet.
+      const { user_version: version } = this.#db.prepare('PRAGMA user_version').get() as { user_version: number };
+      if (version < 1) {
+        this.#db.exec(`
+          CREATE TABLE devices_new (
+            id TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE, name TEXT NOT NULL,
+            token TEXT UNIQUE, setup TEXT UNIQUE, setup_until INTEGER, last_seen INTEGER, revision TEXT, error TEXT) STRICT;
+          INSERT INTO devices_new (id, account, name, token, last_seen, revision, error)
+            SELECT id, account, name, token, last_seen, revision, error FROM devices;
+          DROP TABLE devices;
+          ALTER TABLE devices_new RENAME TO devices;
+          PRAGMA user_version = 1;
+        `);
+      }
+      // What the screen's Player says it is showing, next to what the screen has downloaded.
+      if (version < 2) this.#db.exec('ALTER TABLE devices ADD COLUMN playing TEXT; PRAGMA user_version = 2;');
+    });
+  }
+
+  /** Everything `job` changes happens, or none of it. */
+  #transaction(job: () => void): void {
+    this.#db.exec('BEGIN IMMEDIATE');
+    try {
+      job();
+      this.#db.exec('COMMIT');
+    } catch (error) {
+      if (this.#db.isTransaction) this.#db.exec('ROLLBACK');
+      throw error;
     }
-    // What the screen's Player says it is showing, next to what the screen has downloaded.
-    if (version < 2) this.#db.exec('BEGIN IMMEDIATE; ALTER TABLE devices ADD COLUMN playing TEXT; PRAGMA user_version = 2; COMMIT;');
   }
 
   close(): void {
@@ -120,10 +134,34 @@ export class Accounts {
     return this.#db.prepare('SELECT id, username FROM accounts ORDER BY username').all() as unknown as Account[];
   }
 
-  async create(name: string, password: string): Promise<Account> {
+  async #newAccount(name: string, password: string): Promise<{ account: Account; hash: string }> {
     const account = { id: randomUUID(), username: name.trim().toLowerCase() };
     if (!/^[a-z0-9][a-z0-9._@+-]{1,79}$/.test(account.username)) throw new InputError('Use 2 to 80 letters, digits or . _ @ + - for the username.');
-    const hash = await hashPassword(password);
+    return { account, hash: await hashPassword(password) };
+  }
+
+  /**
+   * Creates an account only if there are none at all, and returns null otherwise. `prepare` fills
+   * its folder first, so an account never exists without its files, and a failed try can be repeated.
+   */
+  async createFirst(name: string, password: string, prepare: (dataDir: string) => Promise<void>): Promise<Account | null> {
+    if (this.list().length) return null;
+    const { account, hash } = await this.#newAccount(name, password);
+    const folder = this.dataDirOf(account.id);
+    let created = false;
+    try {
+      await prepare(folder);
+      // One statement, so two tries at once can't both find an empty table.
+      const { changes } = this.#db.prepare('INSERT INTO accounts (id, username, password) SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM accounts)').run(account.id, account.username, hash);
+      created = changes === 1;
+    } finally {
+      if (!created) await rm(folder, { recursive: true, force: true });
+    }
+    return created ? account : null;
+  }
+
+  async create(name: string, password: string): Promise<Account> {
+    const { account, hash } = await this.#newAccount(name, password);
     if (this.list().some(({ username }) => username === account.username)) throw new InputError(`"${account.username}" already exists.`);
     this.#db.prepare('INSERT INTO accounts (id, username, password) VALUES (?, ?, ?)').run(account.id, account.username, hash);
     return account;
@@ -132,16 +170,11 @@ export class Accounts {
   /** Also signs the account out everywhere. */
   async setPassword(username: string, password: string): Promise<void> {
     const hash = await hashPassword(password);
-    this.#db.exec('BEGIN IMMEDIATE');
-    try {
+    this.#transaction(() => {
       const row = this.#db.prepare('UPDATE accounts SET password = ? WHERE username = ? RETURNING id').get(hash, username.trim().toLowerCase());
       if (!row) throw new InputError(`There is no account called "${username}".`);
       this.#db.prepare('DELETE FROM sessions WHERE account = ?').run(row.id as string);
-      this.#db.exec('COMMIT');
-    } catch (error) {
-      if (this.#db.isTransaction) this.#db.exec('ROLLBACK');
-      throw error;
-    }
+    });
   }
 
   /** Returns a new session's token, or null when the name or password is wrong. */

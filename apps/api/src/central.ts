@@ -43,7 +43,17 @@ async function serve(): Promise<void> {
   console.log(`Billboard central service: port ${port}, ${app.accounts.list().length} accounts (data in ${dataDir})`);
 }
 
+/** The service may have been started only a moment ago. */
+async function waitForService(): Promise<void> {
+  for (let tries = 0; tries < 60; tries++) {
+    if (await fetch(`http://localhost:${process.env.BILLBOARD_PORT ?? 3000}/api/health`).then(({ ok }) => ok, () => false)) return;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error('The service did not start within 30 seconds.');
+}
+
 async function manage(command: string, username: string | undefined): Promise<void> {
+  if (command === 'bootstrap') await waitForService();
   const accounts = new Accounts(dataDir!);
   try {
     if (command === 'accounts') for (const account of accounts.list()) console.log(account.username);
@@ -51,10 +61,13 @@ async function manage(command: string, username: string | undefined): Promise<vo
       const account = await accounts.create(username, await askPassword());
       await prepareDataDir(accounts.dataDirOf(account.id), sampleDir);
       console.log(`Added ${account.username}.`);
+    } else if (command === 'bootstrap' && username) {
+      const account = await accounts.createFirst(username, await askPassword(), (folder) => prepareDataDir(folder, sampleDir));
+      console.log(account ? `Created the first account, ${account.username}.` : 'There are accounts already, so the first-account settings were not used. Nothing was changed.');
     } else if (command === 'password' && username) {
       await accounts.setPassword(username, await askPassword());
       console.log(`Changed. ${username} is signed out everywhere.`);
-    } else throw new Error('Use: central.js [accounts | add NAME | password NAME]. Without a command, it starts the service.');
+    } else throw new Error('Use: central.js [accounts | add NAME | bootstrap NAME | password NAME]. Without a command, it starts the service.');
   } finally {
     accounts.close();
   }

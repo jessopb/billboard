@@ -7,7 +7,7 @@ data/
 .env_*
 !.env.example
 !.env-dist
-passwords.json
+passwords.json*
 docker-compose.override*.yaml
 test-results/
 playwright-report/

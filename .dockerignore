@@ -9,4 +9,4 @@ release
 test-results
 **/.env_*
 **/docker-compose.override*
-**/passwords.json
+**/passwords.json*
