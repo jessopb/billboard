@@ -65,8 +65,8 @@ test('development works on its own, or shows a code for a server', async () => {
 });
 
 test('development links itself with a setup key, keeps it out of the log, and stays linked without it', async () => {
-  const account = await central.createAccount('ann', 'correct horse battery');
-  const setupKey = central.accounts.prepareDevice(account.id, 'Desk');
+  const account = await central.createCustomer('ann', 'correct horse battery');
+  const setupKey = central.accounts.prepareDevice(account.customerId, 'Desk');
   const host = new URL(serverUrl()).host;
   const first = await startDev('kiosk', { BILLBOARD_SERVER: serverUrl(), BILLBOARD_SETUP_KEY: setupKey });
   await expect.poll(() => first.get('/api/session'), { timeout: 5000 }).toEqual({ mode: 'local', managedBy: host });
@@ -75,5 +75,6 @@ test('development links itself with a setup key, keeps it out of the log, and st
   expect(await readFile(path.join(dir, 'kiosk/device.json'), 'utf8')).not.toContain(setupKey);
   await stop(first.child);
   const again = await startDev('kiosk', { BILLBOARD_SERVER: serverUrl() });
-  expect(await again.get('/api/session')).toEqual({ mode: 'local', managedBy: host });
+  // If it was stopped before it could save that it is linked, it hears so again at its first check-in.
+  await expect.poll(() => again.get('/api/session'), { timeout: 5000 }).toEqual({ mode: 'local', managedBy: host });
 });

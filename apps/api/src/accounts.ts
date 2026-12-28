@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual, type ScryptOptions } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { chmodSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -11,10 +11,21 @@ const SESSION_MS = 30 * 24 * 60 * 60_000;
 const COST: ScryptOptions = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 export const MIN_PASSWORD = 10;
 
-export interface Account { id: string; username: string }
+/** Which tables the database has. Older ones are brought up to date when it is opened. */
+const VERSION = 3;
+
+/** Someone who signs in: an administrator of the service, or a customer's own login. */
+export interface User { id: string; username: string; admin: boolean; customerId: string | null }
+/** Whoever the slides, files and screens belong to. The ID is also the name of its folder. */
+export interface Customer { id: string; name: string }
+export interface LogEntry { at: number; actor: string; action: string; username: string }
+type UserRow = Omit<User, 'admin'> & { admin: number };
+const USER = 'u.id, u.username, u.admin, u.customer AS customerId';
+const toUser = (row: UserRow): User => ({ ...row, admin: row.admin === 1 });
+
 export interface DeviceRow {
   id: string;
-  accountId: string;
+  customerId: string;
   name: string;
   lastSeenAt: number | null;
   setupUntil: number | null;
@@ -81,20 +92,20 @@ export class Accounts {
     mkdirSync(dataDir, { recursive: true });
     this.#db = new DatabaseSync(path.join(dataDir, 'central.db'), { timeout: 5000 });
     this.#db.exec('PRAGMA journal_mode = WAL');
+    this.#keepCopy();
     // In one transaction, as a command may open a new database at the same time as the service.
     this.#transaction(() => {
-      this.#db.exec(`
-        CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL) STRICT;
-        CREATE TABLE IF NOT EXISTS sessions (
-          token TEXT PRIMARY KEY, view TEXT NOT NULL UNIQUE, account TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE, expires INTEGER NOT NULL) STRICT;
-        CREATE TABLE IF NOT EXISTS devices (
-          id TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE, name TEXT NOT NULL,
-          token TEXT NOT NULL UNIQUE, last_seen INTEGER, revision TEXT, error TEXT) STRICT;
-      `);
+      const version = this.#version();
+      if (version > VERSION) throw new Error('This data was saved by a newer version of Billboard. Install that version, or restore a backup from before it.');
       // Later changes to the tables, each applied once. A prepared screen has a setup key and no token yet.
-      const { user_version: version } = this.#db.prepare('PRAGMA user_version').get() as { user_version: number };
       if (version < 1) {
         this.#db.exec(`
+          CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL) STRICT;
+          CREATE TABLE IF NOT EXISTS sessions (
+            token TEXT PRIMARY KEY, view TEXT NOT NULL UNIQUE, account TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE, expires INTEGER NOT NULL) STRICT;
+          CREATE TABLE IF NOT EXISTS devices (
+            id TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE, name TEXT NOT NULL,
+            token TEXT NOT NULL UNIQUE, last_seen INTEGER, revision TEXT, error TEXT) STRICT;
           CREATE TABLE devices_new (
             id TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE, name TEXT NOT NULL,
             token TEXT UNIQUE, setup TEXT UNIQUE, setup_until INTEGER, last_seen INTEGER, revision TEXT, error TEXT) STRICT;
@@ -102,20 +113,72 @@ export class Accounts {
             SELECT id, account, name, token, last_seen, revision, error FROM devices;
           DROP TABLE devices;
           ALTER TABLE devices_new RENAME TO devices;
-          PRAGMA user_version = 1;
         `);
       }
       // What the screen's Player says it is showing, next to what the screen has downloaded.
-      if (version < 2) this.#db.exec('ALTER TABLE devices ADD COLUMN playing TEXT; PRAGMA user_version = 2;');
+      if (version < 2) this.#db.exec('ALTER TABLE devices ADD COLUMN playing TEXT');
+      // An account becomes a customer, who owns the slides and screens, and a user, who signs in.
+      // The customer keeps the account's ID, so its folder stays where it is. Nobody becomes an
+      // administrator. `accounts` goes last, as dropping it removes whatever still refers to it.
+      if (version < 3) {
+        this.#db.exec(`
+          CREATE TABLE customers (id TEXT PRIMARY KEY, name TEXT NOT NULL) STRICT;
+          CREATE TABLE users (
+            id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL,
+            admin INTEGER NOT NULL, customer TEXT REFERENCES customers ON DELETE CASCADE,
+            CHECK (admin = (customer IS NULL))) STRICT;
+          CREATE TABLE user_sessions (
+            token TEXT PRIMARY KEY, view TEXT NOT NULL UNIQUE, user TEXT NOT NULL REFERENCES users ON DELETE CASCADE, expires INTEGER NOT NULL) STRICT;
+          CREATE TABLE customer_devices (
+            id TEXT PRIMARY KEY, customer TEXT NOT NULL REFERENCES customers ON DELETE CASCADE, name TEXT NOT NULL,
+            token TEXT UNIQUE, setup TEXT UNIQUE, setup_until INTEGER, last_seen INTEGER, revision TEXT, error TEXT, playing TEXT) STRICT;
+          CREATE TABLE log (at INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, username TEXT NOT NULL) STRICT;
+          INSERT INTO customers SELECT id, username FROM accounts;
+          INSERT INTO users SELECT id, username, password, 0, id FROM accounts;
+          INSERT INTO user_sessions SELECT token, view, account, expires FROM sessions;
+          INSERT INTO customer_devices (id, customer, name, token, setup, setup_until, last_seen, revision, error, playing)
+            SELECT id, account, name, token, setup, setup_until, last_seen, revision, error, playing FROM devices;
+          DROP TABLE sessions;
+          DROP TABLE devices;
+          DROP TABLE accounts;
+          ALTER TABLE user_sessions RENAME TO sessions;
+          ALTER TABLE customer_devices RENAME TO devices;
+        `);
+      }
+      this.#db.exec(`PRAGMA user_version = ${VERSION}`);
     });
   }
 
+  #version(): number {
+    return (this.#db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
+  }
+
+  /** Before changing the tables of a database in use, so the previous version can still be put back. */
+  #keepCopy(): void {
+    const version = this.#version();
+    if (version >= VERSION || !this.#db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'accounts'").get()) return;
+    const copy = path.join(this.#dataDir, `central-before-v${VERSION}.db`);
+    const temporary = `${copy}.${randomUUID()}.tmp`;
+    try {
+      this.#db.prepare('VACUUM INTO ?').run(temporary);
+      chmodSync(temporary, 0o600);
+      // Another process may have changed the tables just now, and then made the right copy itself.
+      const made = new DatabaseSync(temporary, { readOnly: true });
+      const { user_version: copied } = made.prepare('PRAGMA user_version').get() as { user_version: number };
+      made.close();
+      if (copied === version) renameSync(temporary, copy);
+    } finally {
+      rmSync(temporary, { force: true });
+    }
+  }
+
   /** Everything `job` changes happens, or none of it. */
-  #transaction(job: () => void): void {
+  #transaction<T>(job: () => T): T {
     this.#db.exec('BEGIN IMMEDIATE');
     try {
-      job();
+      const result = job();
       this.#db.exec('COMMIT');
+      return result;
     } catch (error) {
       if (this.#db.isTransaction) this.#db.exec('ROLLBACK');
       throw error;
@@ -126,128 +189,172 @@ export class Accounts {
     this.#db.close();
   }
 
-  dataDirOf(accountId: string): string {
-    return path.join(this.#dataDir, 'accounts', accountId);
+  dataDirOf(customerId: string): string {
+    return path.join(this.#dataDir, 'accounts', customerId);
   }
 
-  list(): Account[] {
-    return this.#db.prepare('SELECT id, username FROM accounts ORDER BY username').all() as unknown as Account[];
+  list(): User[] {
+    return (this.#db.prepare(`SELECT ${USER} FROM users u ORDER BY username`).all() as unknown as UserRow[]).map(toUser);
   }
 
-  async #newAccount(name: string, password: string): Promise<{ account: Account; hash: string }> {
-    const account = { id: randomUUID(), username: name.trim().toLowerCase() };
-    if (!/^[a-z0-9][a-z0-9._@+-]{1,79}$/.test(account.username)) throw new InputError('Use 2 to 80 letters, digits or . _ @ + - for the username.');
-    return { account, hash: await hashPassword(password) };
+  customers(): Customer[] {
+    return this.#db.prepare('SELECT id, name FROM customers ORDER BY name').all() as unknown as Customer[];
+  }
+
+  /** Who did what to whose login, newest first. */
+  log(): LogEntry[] {
+    return this.#db.prepare('SELECT at, actor, action, username FROM log ORDER BY rowid DESC LIMIT 100').all() as unknown as LogEntry[];
+  }
+
+  #record(action: string, username: string): void {
+    this.#db.prepare('INSERT INTO log (at, actor, action, username) VALUES (?, ?, ?, ?)').run(Date.now(), 'command line', action, username);
+  }
+
+  /** Checks the name and password, and hashes the password. */
+  async #newLogin(name: string, password: string): Promise<{ id: string; username: string; hash: string }> {
+    const username = name.trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9._@+-]{1,79}$/.test(username)) throw new InputError('Use 2 to 80 letters, digits or . _ @ + - for the username.');
+    return { id: randomUUID(), username, hash: await hashPassword(password) };
+  }
+
+  #insertUser({ id, username, hash }: { id: string; username: string; hash: string }, customerId: string | null): User {
+    if (this.#db.prepare('SELECT 1 FROM users WHERE username = ?').get(username)) throw new InputError(`"${username}" already exists.`);
+    const admin = customerId === null;
+    this.#db.prepare('INSERT INTO users (id, username, password, admin, customer) VALUES (?, ?, ?, ?, ?)').run(id, username, hash, Number(admin), customerId);
+    this.#record(admin ? 'added administrator' : 'added customer', username);
+    return { id, username, admin, customerId };
   }
 
   /**
-   * Creates an account only if there are none at all, and returns null otherwise. `prepare` fills
-   * its folder first, so an account never exists without its files, and a failed try can be repeated.
+   * Adds a customer with one login. `prepare` fills the folder first, so a customer never exists
+   * without its files, and a failed try can be repeated.
    */
-  async createFirst(name: string, password: string, prepare: (dataDir: string) => Promise<void>): Promise<Account | null> {
-    if (this.list().length) return null;
-    const { account, hash } = await this.#newAccount(name, password);
-    const folder = this.dataDirOf(account.id);
-    let created = false;
+  async createCustomer(name: string, password: string, prepare: (dataDir: string) => Promise<void>): Promise<User & { customerId: string }> {
+    const login = await this.#newLogin(name, password);
+    const customerId = randomUUID();
+    const folder = this.dataDirOf(customerId);
     try {
       await prepare(folder);
-      // One statement, so two tries at once can't both find an empty table.
-      const { changes } = this.#db.prepare('INSERT INTO accounts (id, username, password) SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM accounts)').run(account.id, account.username, hash);
-      created = changes === 1;
-    } finally {
-      if (!created) await rm(folder, { recursive: true, force: true });
+      return this.#transaction(() => {
+        this.#db.prepare('INSERT INTO customers (id, name) VALUES (?, ?)').run(customerId, login.username);
+        return { ...this.#insertUser(login, customerId), customerId };
+      });
+    } catch (error) {
+      await rm(folder, { recursive: true, force: true });
+      throw error;
     }
-    return created ? account : null;
   }
 
-  async create(name: string, password: string): Promise<Account> {
-    const { account, hash } = await this.#newAccount(name, password);
-    if (this.list().some(({ username }) => username === account.username)) throw new InputError(`"${account.username}" already exists.`);
-    this.#db.prepare('INSERT INTO accounts (id, username, password) VALUES (?, ?, ?)').run(account.id, account.username, hash);
-    return account;
+  /** Administrators manage the service. They have no slides or screens, and can't open anyone's. */
+  async createAdmin(name: string, password: string): Promise<User> {
+    const login = await this.#newLogin(name, password);
+    return this.#transaction(() => this.#insertUser(login, null));
   }
 
-  /** Also signs the account out everywhere. */
-  async setPassword(username: string, password: string): Promise<void> {
+  /** For installing: creates an administrator only if nobody has a login yet, and returns null otherwise. */
+  async createFirstAdmin(name: string, password: string): Promise<User | null> {
+    const empty = () => !this.#db.prepare('SELECT 1 FROM users').get();
+    if (!empty()) return null;
+    const login = await this.#newLogin(name, password);
+    // Looked at again inside the transaction, so two tries at once can't both succeed.
+    return this.#transaction(() => (empty() ? this.#insertUser(login, null) : null));
+  }
+
+  removeAdmin(name: string): void {
+    const username = name.trim().toLowerCase();
+    this.#transaction(() => {
+      const admins = this.list().filter(({ admin }) => admin);
+      if (!admins.some((user) => user.username === username)) throw new InputError(`There is no administrator called "${username}".`);
+      if (admins.length === 1) throw new InputError(`"${username}" is the only administrator. Add another one first.`);
+      this.#db.prepare('DELETE FROM users WHERE username = ?').run(username);
+      this.#record('removed administrator', username);
+    });
+  }
+
+  /** Also signs that person out everywhere. */
+  async setPassword(name: string, password: string): Promise<void> {
+    const username = name.trim().toLowerCase();
     const hash = await hashPassword(password);
     this.#transaction(() => {
-      const row = this.#db.prepare('UPDATE accounts SET password = ? WHERE username = ? RETURNING id').get(hash, username.trim().toLowerCase());
-      if (!row) throw new InputError(`There is no account called "${username}".`);
-      this.#db.prepare('DELETE FROM sessions WHERE account = ?').run(row.id as string);
+      const row = this.#db.prepare('UPDATE users SET password = ? WHERE username = ? RETURNING id').get(hash, username);
+      if (!row) throw new InputError(`There is no login called "${username}".`);
+      this.#db.prepare('DELETE FROM sessions WHERE user = ?').run(row.id as string);
+      this.#record('changed password', username);
     });
   }
 
   /** Returns a new session's token, or null when the name or password is wrong. */
-  async signIn(username: string, password: string): Promise<{ account: Account; token: string } | null> {
-    const row = this.#db.prepare('SELECT id, username, password FROM accounts WHERE username = ?').get(username.trim().toLowerCase()) as (Account & { password: string }) | undefined;
+  async signIn(username: string, password: string): Promise<{ user: User; token: string } | null> {
+    const row = this.#db.prepare(`SELECT ${USER}, password FROM users u WHERE username = ?`).get(username.trim().toLowerCase()) as (UserRow & { password: string }) | undefined;
     const [salt, key] = (row?.password ?? (await this.#decoy)).split('.').map((part) => Buffer.from(part, 'base64'));
     if (!timingSafeEqual(await this.#passwords.run(() => derive(password, salt!)), key!) || !row) return null;
     const token = randomBytes(32).toString('base64url');
     this.#db.prepare('DELETE FROM sessions WHERE expires < ?').run(Date.now());
     // Checking takes a moment. If the password was changed meanwhile, the old one no longer counts.
     const { changes } = this.#db
-      .prepare('INSERT INTO sessions (token, view, account, expires) SELECT ?, ?, id, ? FROM accounts WHERE id = ? AND password = ?')
+      .prepare('INSERT INTO sessions (token, view, user, expires) SELECT ?, ?, id, ? FROM users WHERE id = ? AND password = ?')
       .run(hashToken(token), hashToken(viewKey(token)), Date.now() + SESSION_MS, row.id, row.password);
     if (!changes) return null;
-    return { account: { id: row.id, username: row.username }, token };
+    const { password: _, ...user } = row;
+    return { user: toUser(user), token };
   }
 
-  session(token: string): Account | null {
+  session(token: string): User | null {
     const row = this.#db
-      .prepare('SELECT a.id, a.username FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.token = ? AND s.expires > ?')
-      .get(hashToken(token), Date.now());
-    return (row as unknown as Account | undefined) ?? null;
+      .prepare(`SELECT ${USER} FROM sessions s JOIN users u ON u.id = s.user WHERE s.token = ? AND s.expires > ?`)
+      .get(hashToken(token), Date.now()) as unknown as UserRow | undefined;
+    return row ? toUser(row) : null;
   }
 
-  /** The account whose files a view key may read. The key ends with its session. */
-  accountOfView(key: string): string | null {
-    const row = this.#db.prepare('SELECT account FROM sessions WHERE view = ? AND expires > ?').get(hashToken(key), Date.now());
-    return (row?.account as string | undefined) ?? null;
+  /** The customer whose files a view key may read. The key ends with its session. */
+  customerOfView(key: string): string | null {
+    const row = this.#db.prepare('SELECT u.customer FROM sessions s JOIN users u ON u.id = s.user WHERE s.view = ? AND s.expires > ?').get(hashToken(key), Date.now());
+    return (row?.customer as string | null | undefined) ?? null;
   }
 
   signOut(token: string): void {
     this.#db.prepare('DELETE FROM sessions WHERE token = ?').run(hashToken(token));
   }
 
-  devices(accountId: string): DeviceRow[] {
+  devices(customerId: string): DeviceRow[] {
     return this.#db
-      .prepare('SELECT id, account AS accountId, name, last_seen AS lastSeenAt, setup_until AS setupUntil, revision AS revisionId, playing, error FROM devices WHERE account = ? ORDER BY name')
-      .all(accountId) as unknown as DeviceRow[];
+      .prepare('SELECT id, customer AS customerId, name, last_seen AS lastSeenAt, setup_until AS setupUntil, revision AS revisionId, playing, error FROM devices WHERE customer = ? ORDER BY name')
+      .all(customerId) as unknown as DeviceRow[];
   }
 
-  deviceByToken(token: string): { id: string; accountId: string } | null {
-    const row = this.#db.prepare('SELECT id, account AS accountId FROM devices WHERE token = ?').get(hashToken(token));
-    return (row as unknown as { id: string; accountId: string } | undefined) ?? null;
+  deviceByToken(token: string): { id: string; customerId: string } | null {
+    const row = this.#db.prepare('SELECT id, customer AS customerId FROM devices WHERE token = ?').get(hashToken(token));
+    return (row as unknown as { id: string; customerId: string } | undefined) ?? null;
   }
 
-  #checkRoom(accountId: string): void {
-    if (this.devices(accountId).length >= MAX_DEVICES) throw new InputError(`An account can have up to ${MAX_DEVICES} screens.`);
+  #checkRoom(customerId: string): void {
+    if (this.devices(customerId).length >= MAX_DEVICES) throw new InputError(`You can have up to ${MAX_DEVICES} screens.`);
   }
 
   /** Adds a screen before it exists. Returns the key that links it, which is shown once and works once. */
-  prepareDevice(accountId: string, name: string): string {
-    this.#checkRoom(accountId);
+  prepareDevice(customerId: string, name: string): string {
+    this.#checkRoom(customerId);
     const setupKey = randomBytes(24).toString('base64url');
-    this.#db.prepare('INSERT INTO devices (id, account, name, setup, setup_until) VALUES (?, ?, ?, ?, ?)').run(randomUUID(), accountId, name, hashToken(setupKey), Date.now() + SETUP_MS);
+    this.#db.prepare('INSERT INTO devices (id, customer, name, setup, setup_until) VALUES (?, ?, ?, ?, ?)').run(randomUUID(), customerId, name, hashToken(setupKey), Date.now() + SETUP_MS);
     return setupKey;
   }
 
-  /** Links a screen to the account that prepared it. One statement, so a key can't be used twice. */
-  useSetupKey(setupKey: string, token: string): { id: string; accountId: string } | null {
+  /** Links a screen to the customer that prepared it. One statement, so a key can't be used twice. */
+  useSetupKey(setupKey: string, token: string): { id: string; customerId: string } | null {
     const row = this.#db
-      .prepare('UPDATE devices SET token = ?, setup = NULL, setup_until = NULL WHERE setup = ? AND setup_until > ? RETURNING id, account AS accountId')
+      .prepare('UPDATE devices SET token = ?, setup = NULL, setup_until = NULL WHERE setup = ? AND setup_until > ? RETURNING id, customer AS customerId')
       .get(hashToken(token), hashToken(setupKey), Date.now());
-    return (row as unknown as { id: string; accountId: string } | undefined) ?? null;
+    return (row as unknown as { id: string; customerId: string } | undefined) ?? null;
   }
 
-  addDevice(accountId: string, name: string, tokenHash: string): void {
-    this.#checkRoom(accountId);
-    this.#db.prepare('INSERT INTO devices (id, account, name, token) VALUES (?, ?, ?, ?)').run(randomUUID(), accountId, name, tokenHash);
+  addDevice(customerId: string, name: string, tokenHash: string): void {
+    this.#checkRoom(customerId);
+    this.#db.prepare('INSERT INTO devices (id, customer, name, token) VALUES (?, ?, ?, ?)').run(randomUUID(), customerId, name, tokenHash);
   }
 
   /** Its key stops working at once. */
-  removeDevice(accountId: string, id: string): void {
-    this.#db.prepare('DELETE FROM devices WHERE id = ? AND account = ?').run(id, accountId);
+  removeDevice(customerId: string, id: string): void {
+    this.#db.prepare('DELETE FROM devices WHERE id = ? AND customer = ?').run(id, customerId);
   }
 
   checkedIn(id: string, revisionId: string | null, playing: string | null, error: string | null): void {

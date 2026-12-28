@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { Accounts } from '../../apps/api/src/accounts.ts';
-import { prepareDataDir } from '../../apps/api/src/app.ts';
 import { buildCentralApp } from '../../apps/api/src/centralApp.ts';
 
 const PASSWORD = 'correct horse battery';
@@ -12,51 +12,48 @@ let dir: string;
 beforeEach(async () => { dir = await mkdtemp(path.join(tmpdir(), 'billboard-')); });
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
-describe('creating the first account', () => {
-  const sample = (folder: string) => prepareDataDir(folder, 'fixtures/sample');
+describe('creating the first administrator', () => {
   const open = () => new Accounts(path.join(dir, 'central'));
-  const folders = () => readdir(path.join(dir, 'central/accounts')).catch(() => []);
 
-  test('works once, with the sample project, and never touches existing accounts', async () => {
+  test('works once, without any slides, and never touches existing logins', async () => {
     const accounts = open();
-    expect(await accounts.createFirst('Admin', PASSWORD, sample)).toMatchObject({ username: 'admin' });
+    expect(await accounts.createFirstAdmin('Admin', PASSWORD)).toMatchObject({ username: 'admin', admin: true, customerId: null });
     for (const [name, password] of [['admin', 'another password'], ['other', 'another password'], ['?', 'x']] as const) {
-      expect(await accounts.createFirst(name, password, sample)).toBeNull();
+      expect(await accounts.createFirstAdmin(name, password)).toBeNull();
     }
-    expect(accounts.list()).toHaveLength(1);
-    expect(await folders()).toHaveLength(1);
+    expect([accounts.list().length, accounts.customers()]).toEqual([1, []]);
     accounts.close();
 
     const app = await buildCentralApp({ dataDir: path.join(dir, 'central'), sampleDir: 'fixtures/sample', fontsDir: 'packages/fonts/files' });
     const login = (password: string) => app.inject({ method: 'POST', url: '/api/login', payload: { username: 'admin', password } });
     expect((await login('another password')).statusCode).toBe(401);
-    const cookie = String((await login(PASSWORD)).headers['set-cookie']).split(';')[0]!;
-    expect((await app.inject({ url: '/api/project', headers: { cookie } })).json().title).toBe('Sample presentation');
-    expect((await app.inject({ url: '/assets/sample.png', headers: { cookie } })).statusCode).toBe(200);
+    expect((await login(PASSWORD)).statusCode).toBe(200);
     await app.close();
+    expect(existsSync(path.join(dir, 'central/accounts'))).toBe(false);
   });
 
-  test('refuses bad names and passwords, and leaves nothing behind when it fails', async () => {
+  test('a server with customers but no administrator is left alone', async () => {
     const accounts = open();
-    await expect(accounts.createFirst('a b', PASSWORD, sample)).rejects.toThrow(/username/);
-    await expect(accounts.createFirst('admin', 'short', sample)).rejects.toThrow(/10 to 200/);
-    const broken = async (folder: string) => {
-      await sample(folder);
-      throw new Error('disk full');
-    };
-    await expect(accounts.createFirst('admin', PASSWORD, broken)).rejects.toThrow('disk full');
-    expect([accounts.list(), await folders()]).toEqual([[], []]);
-    // So trying again really works, rather than finding half an account.
-    expect(await accounts.createFirst('admin', PASSWORD, sample)).not.toBeNull();
+    await accounts.createCustomer('ann', PASSWORD, async () => {});
+    expect(await accounts.createFirstAdmin('admin', PASSWORD)).toBeNull();
+    expect(accounts.list().map(({ username, admin }) => [username, admin])).toEqual([['ann', false]]);
     accounts.close();
   });
 
-  test('two tries at once make one account', async () => {
+  test('refuses bad names and passwords', async () => {
+    const accounts = open();
+    await expect(accounts.createFirstAdmin('a b', PASSWORD)).rejects.toThrow(/username/);
+    await expect(accounts.createFirstAdmin('admin', 'short')).rejects.toThrow(/10 to 200/);
+    expect(accounts.list()).toEqual([]);
+    expect(await accounts.createFirstAdmin('admin', PASSWORD)).not.toBeNull();
+    accounts.close();
+  });
+
+  test('two tries at once make one administrator', async () => {
     const connections = [open(), open()];
-    const results = await Promise.all(connections.map((accounts, i) => accounts.createFirst(`name${i}`, PASSWORD, sample)));
+    const results = await Promise.all(connections.map((accounts, i) => accounts.createFirstAdmin(`name${i}`, PASSWORD)));
     expect(results.filter(Boolean)).toHaveLength(1);
     expect(connections[0]!.list()).toHaveLength(1);
-    expect(await folders()).toEqual([results.find(Boolean)!.id]);
     connections.forEach((accounts) => accounts.close());
   });
 });
@@ -154,7 +151,7 @@ describe('make config and make install', () => {
     expect(await readFile(path.join(project, 'passwords.json'), 'utf8')).toBe('{ damaged');
   });
 
-  test('installing still works without a first account, and explains half a one', async () => {
+  test('installing still works without a first login, and explains half a one', async () => {
     const attempt = async (settings: string) => {
       await rm(path.join(dir, 'arguments'), { force: true });
       await writeFile(path.join(project, env), settings);
@@ -163,7 +160,7 @@ describe('make config and make install', () => {
     };
     // From before these settings existed, or left blank on purpose.
     for (const settings of ['BILLBOARD_INSTANCE=default\n', 'BILLBOARD_INITIAL_USERNAME=\nBILLBOARD_INITIAL_PASSWORD=\n']) {
-      expect(await attempt(settings)).toEqual({ code: 0, output: expect.stringContaining('make add-account name=NAME'), called: false });
+      expect(await attempt(settings)).toEqual({ code: 0, output: expect.stringContaining('make add-admin name=NAME'), called: false });
     }
     expect(await attempt('BILLBOARD_INITIAL_USERNAME=admin\n')).toEqual({ code: 0, output: expect.stringContaining('BILLBOARD_INITIAL_PASSWORD is blank'), called: false });
     const half = await attempt('BILLBOARD_INITIAL_PASSWORD=secret-secret\n');
@@ -175,7 +172,7 @@ describe('make config and make install', () => {
     expect(await attempt('BILLBOARD_INITIAL_USERNAME=admin\nBILLBOARD_INITIAL_PASSWORD=secret-secret\n')).toEqual({ code: 1, output: expect.stringContaining('run make install again'), called: true });
 
     await writeFile(path.join(project, env), 'BILLBOARD_INSTANCE=default\n');
-    expect((await configure([clear])).output).toContain('No first account');
+    expect((await configure([clear])).output).toContain('No administrator');
     expect(await readFile(path.join(project, env), 'utf8')).toBe('BILLBOARD_INSTANCE=default\nBILLBOARD_INITIAL_USERNAME=\nBILLBOARD_INITIAL_PASSWORD=\n');
   });
 });

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, open, rename, rm } from 'node:fs/promises';
+import { mkdir, open, rename, rm, statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -32,6 +32,14 @@ export async function writeAtomic(file: string, content: string | Buffer, mode?:
   const temporary = `${file}.${randomUUID()}.tmp`;
   await writeDurable(temporary, content, mode);
   await rename(temporary, file);
+}
+
+/** Refuses to store more when less than `bytes` would be free. Several at once can still pass together. */
+export async function checkSpace(folder: string, bytes: number): Promise<void> {
+  const { bavail, bsize } = await statfs(folder);
+  if (bavail * bsize >= bytes) return;
+  console.warn(`Refused to store files: only ${Math.round((bavail * bsize) / MB)} MB is free on the server.`);
+  throw new InputError('The server is almost out of space, so this was not stored. Tell the person who runs it.', 507);
 }
 
 const locks = new Map<string, Promise<unknown>>();

@@ -1,11 +1,11 @@
-import path from 'node:path';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { checkInReplySchema, checkInSchema, type Device, type Screens, type Session } from '@billboard/schema';
-import { type Account, Accounts, PairingCodes, RateLimit, TryLimit, viewKey, visitorOf } from './accounts.ts';
+import { Accounts, PairingCodes, RateLimit, TryLimit, viewKey, visitorOf } from './accounts.ts';
 import { addFileRoutes, addPresentationRoutes, buildBase, prepareDataDir, sendStored, type WebOptions } from './app.ts';
 import { exportBundle } from './bundle.ts';
 import { InputError } from './errors.ts';
+import { checkSpace, MB } from './files.ts';
 import { readActive } from './revisions.ts';
 
 /** Screens check in every 10 seconds; this allows for a few missed ones. */
@@ -18,7 +18,8 @@ const addDeviceSchema = z.object({ code: z.string().max(20), name: z.string().tr
 
 declare module 'fastify' {
   interface FastifyRequest {
-    account: Account | null;
+    /** Whose slides and screens this request is about. */
+    customerId: string;
   }
 }
 
@@ -29,7 +30,12 @@ export interface CentralOptions {
   web?: WebOptions;
   /** Turn off when every screen is prepared with a setup key. Unknown devices then get nothing. */
   pairingCodes?: boolean;
+  /** Free disk space to keep. Without it, one customer could stop the service for all of them. */
+  reserveBytes?: number;
 }
+
+/** What can take up a lot of space. Saving a draft is small, and must not fail. */
+const STORES_FILES = new Set(['/api/assets', '/api/videos', '/api/templates', '/api/publish', '/api/import']);
 
 const sessionToken = (request: FastifyRequest) => new RegExp(`(?:^|; *)${COOKIE}=([\\w-]+)`).exec(request.headers.cookie ?? '')?.[1] ?? '';
 const deviceToken = (request: FastifyRequest) => {
@@ -38,10 +44,10 @@ const deviceToken = (request: FastifyRequest) => {
   return token;
 };
 
-/** The central service: the same Studio for several accounts, plus the screens that follow them. */
-export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairingCodes = true }: CentralOptions) {
+/** The central service: the same Studio for several customers, plus the screens that follow them. */
+export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairingCodes = true, reserveBytes = 2048 * MB }: CentralOptions) {
   const accounts = new Accounts(dataDir);
-  for (const { id } of accounts.list()) await prepareDataDir(accounts.dataDirOf(id), sampleDir);
+  for (const { id } of accounts.customers()) await prepareDataDir(accounts.dataDirOf(id), sampleDir);
   const codes = new PairingCodes();
   // Enough for a store's worth of new screens behind one address.
   const unknownScreens = new RateLimit(120);
@@ -50,7 +56,7 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
   // Behind a reverse proxy on the same machine or private network, use the visitor's real address.
   const app = await buildBase({ fontsDir, web, trustProxy: 'loopback, linklocal, uniquelocal' });
   app.addHook('onClose', () => accounts.close());
-  app.decorateRequest('account', null);
+  app.decorateRequest('customerId', '');
   app.addHook('onRequest', async (request) => {
     // Another website must not be able to act for someone who is signed in here.
     const { origin } = request.headers;
@@ -63,17 +69,17 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
 
   const filesBase = (request: FastifyRequest) => `/view/${viewKey(sessionToken(request))}/`;
   app.get('/api/session', async (request): Promise<Session> => {
-    const username = accounts.session(sessionToken(request))?.username ?? null;
-    return { mode: 'central', username, filesBase: username && filesBase(request) };
+    const user = accounts.session(sessionToken(request));
+    return { mode: 'central', username: user?.username ?? null, admin: user?.admin ?? false, filesBase: user?.customerId ? filesBase(request) : null };
   });
 
   // Slides are locked down, so browsers don't send the login cookie for their pictures and fonts.
   // This address works instead of the cookie, for reading files only, until the session ends.
   await app.register(async (scope) => {
     scope.addHook('onRequest', async (request) => {
-      const account = accounts.accountOfView((request.params as { key: string }).key);
-      if (!account) throw new InputError('Not found.', 404);
-      request.dataDir = accounts.dataDirOf(account);
+      const customerId = accounts.customerOfView((request.params as { key: string }).key);
+      if (!customerId) throw new InputError('Not found.', 404);
+      request.dataDir = accounts.dataDirOf(customerId);
     });
     addFileRoutes(scope);
     scope.get('/fonts/:name', (request, reply) => sendStored(reply, fontsDir, (request.params as { name: string }).name));
@@ -91,7 +97,7 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
     const session = await accounts.signIn(username, password);
     if (!session) throw new InputError('That username and password do not match.', 401);
     perName.succeeded(name);
-    return reply.header('set-cookie', cookie(request, session.token, 30 * 24 * 60 * 60)).send({ username: session.account.username });
+    return reply.header('set-cookie', cookie(request, session.token, 30 * 24 * 60 * 60)).send({ username: session.user.username });
   });
 
   app.post('/api/logout', async (request, reply) => {
@@ -99,19 +105,22 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
     return reply.header('set-cookie', cookie(request, '', 0)).send({ ok: true });
   });
 
-  // Everything in here needs an account, and only ever sees that account's folder.
+  // Everything in here needs a customer's login, and only ever sees that customer's folder.
   await app.register(async (scope) => {
     scope.addHook('onRequest', async (request) => {
-      request.account = accounts.session(sessionToken(request));
-      if (!request.account) throw new InputError('Sign in first.', 401);
-      request.dataDir = accounts.dataDirOf(request.account.id);
+      const user = accounts.session(sessionToken(request));
+      if (!user) throw new InputError('Sign in first.', 401);
+      if (!user.customerId) throw new InputError('This login manages the service. It has no slides or screens.', 403);
+      request.customerId = user.customerId;
+      request.dataDir = accounts.dataDirOf(user.customerId);
+      if (request.method === 'POST' && STORES_FILES.has(request.routeOptions.url ?? '')) await checkSpace(dataDir, reserveBytes + (Number(request.headers['content-length']) || 0));
     });
     addPresentationRoutes(scope, fontsDir);
     scope.get('/api/active', async (request) => ({ manifest: await readActive(request.dataDir), filesBase: filesBase(request) }));
 
     scope.get('/api/devices', async (request): Promise<Screens> => {
       const active = (await readActive(request.dataDir))?.revisionId ?? null;
-      const screens = accounts.devices(request.account!.id).map(({ id, name, lastSeenAt, setupUntil, revisionId, playing, error }): Device => ({
+      const screens = accounts.devices(request.customerId).map(({ id, name, lastSeenAt, setupUntil, revisionId, playing, error }): Device => ({
         id,
         name,
         online: lastSeenAt !== null && Date.now() - lastSeenAt < ONLINE_MS,
@@ -123,21 +132,21 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
       }));
       return { screens, codes: pairingCodes };
     });
-    scope.post('/api/devices/prepare', async (request) => ({ setupKey: accounts.prepareDevice(request.account!.id, prepareDeviceSchema.parse(request.body).name) }));
+    scope.post('/api/devices/prepare', async (request) => ({ setupKey: accounts.prepareDevice(request.customerId, prepareDeviceSchema.parse(request.body).name) }));
     scope.post('/api/devices', async (request) => {
       const { code, name } = addDeviceSchema.parse(request.body);
-      const key = `code ${request.account!.id}`;
+      const key = `code ${request.customerId}`;
       perName.check(key);
       const screen = codes.claim(code);
       if (!screen) {
         perName.failed(key);
         throw new InputError('No screen is showing that code. Check it and try again.');
       }
-      accounts.addDevice(request.account!.id, name, screen);
+      accounts.addDevice(request.customerId, name, screen);
       return { ok: true };
     });
     scope.delete('/api/devices/:id', async (request) => {
-      accounts.removeDevice(request.account!.id, z.uuid().parse((request.params as { id: string }).id));
+      accounts.removeDevice(request.customerId, z.uuid().parse((request.params as { id: string }).id));
       return { ok: true };
     });
   });
@@ -154,13 +163,13 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
       if (!device) return { paired: false, code: pairingCodes ? codes.codeFor(token, visitor) : null };
     }
     accounts.checkedIn(device.id, revisionId, playing, error);
-    return { paired: true, revisionId: (await readActive(accounts.dataDirOf(device.accountId)))?.revisionId ?? null };
+    return { paired: true, revisionId: (await readActive(accounts.dataDirOf(device.customerId)))?.revisionId ?? null };
   });
 
   app.get('/api/device/revisions/:id', async (request, reply) => {
     const device = accounts.deviceByToken(deviceToken(request));
-    if (!device) throw new InputError('This screen is not part of an account.', 401);
-    const folder = accounts.dataDirOf(device.accountId);
+    if (!device) throw new InputError('This screen has not been added.', 401);
+    const folder = accounts.dataDirOf(device.customerId);
     const manifest = await readActive(folder);
     if (manifest?.revisionId !== (request.params as { id: string }).id) throw new InputError('That version is no longer published.', 404);
     return reply.type('application/zip').send(exportBundle(folder, manifest).stream);
@@ -168,10 +177,6 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
 
   return Object.assign(app, {
     accounts,
-    async createAccount(username: string, password: string) {
-      const account = await accounts.create(username, password);
-      await prepareDataDir(accounts.dataDirOf(account.id), path.resolve(sampleDir));
-      return account;
-    },
+    createCustomer: (username: string, password: string) => accounts.createCustomer(username, password, (folder) => prepareDataDir(folder, sampleDir)),
   });
 }

@@ -47,7 +47,11 @@ Status: **proposed** (not yet used in code), **accepted**, or **superseded**.
 | 39 | Publishing enforces the limits that installing does, on every service | A version that screens or an import would refuse must never become the active one | accepted |
 | 40 | The Player reports what it shows, and only the kiosk's own (`?screen`) counts | A download is not proof that anything is on the TV | accepted |
 | 41 | Saving a draft uses the same editor check as publishing | Studio can't open a draft that fails it, so saving one would lose the slides | accepted |
-| 42 | With d.rymcg.tech, installing creates the first account, only when there are none | A new operator can sign in without another command. It has no special rights, and later installs never touch accounts | accepted |
+| 42 | With d.rymcg.tech, installing creates the first account, only when there are none | A new operator can sign in without another command. It has no special rights, and later installs never touch accounts | superseded by 43 |
+| 43 | A customer owns slides, files and screens; a user signs in. An administrator is a user without a customer, and installing creates the first one | Billboard is sold as a service. Several people per customer can come later without moving files. Requested by the owner | accepted |
+| 44 | Nobody becomes an administrator by upgrading, and customers can't be promoted. A new administrator is added by command | A customer who happens to be called admin must never gain rights. Two separate logins are simpler to reason about than one with two roles | accepted |
+| 45 | An existing account's ID becomes its customer's ID, and the database is copied before its tables change | No files move, and the previous version can be put back | accepted |
+| 46 | The server refuses new files when less than 2 GB is free | One customer could otherwise stop the service for all, until there are limits for each | accepted |
 
 ### Consequences to watch
 
@@ -65,7 +69,8 @@ None of these block milestones 1–3.
 | --- | --- | --- |
 | Local admin access | On the device, or through SSH; authenticated LAN access later | Before any network exposure |
 | NUC OS version and display resolution | Current Ubuntu LTS, 1920×1080 landscape | M4 |
-| Several people sharing one account's slides | One login per account for now | When needed |
+| Several people sharing one customer's slides | One login per customer for now | When needed |
+| Plans, limits, time to pay, and how long to keep a cancelled customer's data | Undecided. Invoices are sent outside Billboard | 8.3 and 8.4 |
 | Can a managed device be overridden locally? | Not while it follows a server; publishing there is refused with an explanation | Revisit with 6.4 |
 | VPS domain and retention policy | Undecided | M7 |
 | Audio, movable video, scheduled playlists | Not in the MVP | After the MVP |

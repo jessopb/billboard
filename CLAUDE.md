@@ -20,7 +20,7 @@ The whole path works in development: edit, upload images, publish, loop in the P
 - **Published revisions are immutable.** Saving a draft never changes what is playing. Publishing creates a new revision; activating one is a separate step.
 - **Slides use only the fonts in `packages/fonts`.** Publishing copies the ones in use into the revision.
 - **The local service (`server.ts`) listens on this machine only**, as it has no login. Don't add an option to change that. The central service (`central.ts`) has logins and may listen more widely.
-- **Accounts stay apart.** Presentation routes only use `request.dataDir`, which the login check sets. Never build a path from anything else in a request. A screen's key is not a login, and a screen never holds a password.
+- **Customers stay apart.** A customer owns slides and screens; a user signs in. An administrator is a user without a customer: never give one a route to slides or files, and never make anyone an administrator by upgrading or installing over existing data. Presentation routes only use `request.dataDir`, which the login check sets. Never build a path from anything else in a request. A screen's key is not a login, and a screen never holds a password.
 - **A screen never stops playing** because of the server: download, check everything, then switch.
 - **Slide HTML is untrusted.** Render it only in a sandboxed iframe with a restrictive CSP and no scripts. Validate every bundle import (schema, paths, checksums, size limits). Keep Studio's Content Security Policy strict: it is what stops scripts hidden in imported editor data.
 - **Shared types live in `packages/schema`.** Validate at each boundary: API input, bundle import, reading from disk.

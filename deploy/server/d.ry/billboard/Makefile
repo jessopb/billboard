@@ -29,7 +29,7 @@ install-hook:
 shell:
 	@make --no-print-directory docker-compose-shell SERVICE=billboard
 
-.PHONY: accounts # List the accounts
+.PHONY: accounts # List everyone who can sign in
 accounts:
 	@make --no-print-directory docker-compose-lifecycle-cmd EXTRA_ARGS="exec billboard node /app/central.js accounts"
 
@@ -37,10 +37,18 @@ accounts:
 check-name:
 	@[[ "$${name}" =~ ^[A-Za-z0-9][A-Za-z0-9._@+-]{1,79}$$ ]] || (echo "Add name=NAME, using 2 to 80 letters, digits or . _ @ + -" && false)
 
-.PHONY: add-account # Add an account, asking for its password (name=NAME)
+.PHONY: add-account # Add a customer, asking for a password (name=NAME)
 add-account: check-name
 	@make --no-print-directory docker-compose-lifecycle-cmd EXTRA_ARGS="exec billboard node /app/central.js add $${name}"
 
-.PHONY: password # Change an account's password and sign it out everywhere (name=NAME)
+.PHONY: add-admin # Add a service administrator, asking for a password (name=NAME)
+add-admin: check-name
+	@make --no-print-directory docker-compose-lifecycle-cmd EXTRA_ARGS="exec billboard node /app/central.js add-admin $${name}"
+
+.PHONY: remove-admin # Remove a service administrator, but never the last one (name=NAME)
+remove-admin: check-name
+	@make --no-print-directory docker-compose-lifecycle-cmd EXTRA_ARGS="exec billboard node /app/central.js remove-admin $${name}"
+
+.PHONY: password # Change someone's password and sign them out everywhere (name=NAME)
 password: check-name
 	@make --no-print-directory docker-compose-lifecycle-cmd EXTRA_ARGS="exec billboard node /app/central.js password $${name}"
