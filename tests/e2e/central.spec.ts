@@ -80,7 +80,7 @@ test('sign in, add a kiosk, publish to it, and survive being signed out', async 
 
   await button(page, 'File').click();
   await button(page, 'Sign out demo').click();
-  await expect(again).toContainText('Sign in to edit');
+  await expect(again).toContainText('Sign in to continue');
 });
 
 async function signIn(page: Page, username: string, password: string) {
@@ -125,6 +125,8 @@ test('an administrator adds a customer, suspends and reinstates them, and resets
   await button(carl, 'Change password').click();
   await expect(choose).toHaveCount(0);
   await expect(button(carl, 'Publish')).toBeEnabled();
+  await expect(carl.getByText('Signed in as carl')).toBeVisible();
+  await carl.screenshot({ path: 'test-results/who.png' });
 
   await page.getByRole('searchbox', { name: 'Search customers' }).fill('car');
   await expect(page.getByRole('row')).toHaveCount(2);
