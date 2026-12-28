@@ -189,5 +189,8 @@ The backup holds password hashes and everyone's slides, so store it safely.
 - Each screen has its own key, which can only fetch what its customer has published. Nobody's password is on a screen.
 - Customers can't see each other's slides, files or screens.
 - One network can have 50 screens waiting for a code, and unknown devices may check in 120 times a minute. A whole IPv6 /64 network counts as one. Only two passwords are checked at a time. Linked screens are not affected by these limits.
+- A customer can send four things at once, and other websites can't show Billboard inside their own page.
+- **Keep the reverse proxy's access log private.** Slides load their files from addresses under `/view/`, which work without signing in until that session ends. The log shows them.
+- Guessing is limited per visitor, not per login, so that nobody can lock someone else out. Long passwords are what protects against guessing from many addresses.
 - These limits stop small floods, not large ones. Add rate limits in the reverse proxy, or a service in front of it. **The proxy must set `X-Forwarded-For`,** or all visitors share one limit.
-- Customers have no storage limit until you set one. When less than 2 GB is free, the server refuses new files and publishing from everyone, but drafts, sign-ins and screens carry on. The log then says "Refused to store files".
+- Customers have no storage limit until you set one. The server always keeps 2 GB of the disk free. When storing something could take more than that leaves, it refuses new files and publishing, from everyone. Importing needs another 1 GB, as a presentation can unpack to that much. Drafts, sign-ins and screens carry on. The log then says "Refused to store files".

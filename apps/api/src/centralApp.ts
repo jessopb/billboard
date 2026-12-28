@@ -3,16 +3,21 @@ import { z } from 'zod';
 import { checkInReplySchema, checkInSchema, type Device, type Screens, type Session, type Usage } from '@billboard/schema';
 import { Accounts, PairingCodes, RateLimit, TryLimit, type User, viewKey, visitorOf } from './accounts.ts';
 import { addAdminRoutes } from './adminRoutes.ts';
-import { addFileRoutes, addPresentationRoutes, buildBase, prepareDataDir, sendStored, type WebOptions } from './app.ts';
+import { addFileRoutes, addPresentationRoutes, buildBase, MAX_JSON_BYTES, prepareDataDir, sendStored, type WebOptions } from './app.ts';
 import { exportBundle } from './bundle.ts';
-import { Allowance } from './allowance.ts';
+import { Allowance, DiskSpace, Turns } from './allowance.ts';
 import { removeUnused } from './cleanup.ts';
 import { InputError } from './errors.ts';
-import { checkSpace, MB, usedBytes } from './files.ts';
+import { MB, usedBytes } from './files.ts';
+import { BUNDLE_LIMITS } from './limits.ts';
 import { readActive } from './revisions.ts';
 
 /** Screens check in every 10 seconds; this allows for a few missed ones. */
 const ONLINE_MS = 45_000;
+/** Studio sends one thing at a time; this leaves room for a second window. */
+const AT_ONCE = 4;
+/** Enough for everything except slides and files, which only customers can send. */
+const SMALL_BODY = 10_000;
 const COOKIE = 'billboard_session';
 
 const loginSchema = z.object({ username: z.string().max(200), password: z.string().max(200) });
@@ -24,6 +29,8 @@ declare module 'fastify' {
   interface FastifyRequest {
     /** Whose slides and screens this request is about. */
     customerId: string;
+    /** Keeps this request's turn until the job is done, even when the sender hangs up. */
+    whileWorking: (<T>(job: () => Promise<T>) => Promise<T>) | null;
   }
 }
 
@@ -54,14 +61,17 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
   for (const { id } of accounts.customers()) await prepareDataDir(accounts.dataDirOf(id), sampleDir);
   const codes = new PairingCodes();
   const allowance = new Allowance();
+  const disk = new DiskSpace(dataDir, reserveBytes);
+  const turns = new Turns(AT_ONCE);
   // Enough for a store's worth of new screens behind one address.
   const unknownScreens = new RateLimit(120);
   const [perName, perAddress] = [new TryLimit(10), new TryLimit(100)];
 
   // Behind a reverse proxy on the same machine or private network, use the visitor's real address.
-  const app = await buildBase({ fontsDir, web, trustProxy: 'loopback, linklocal, uniquelocal' });
+  const app = await buildBase({ fontsDir, web, trustProxy: 'loopback, linklocal, uniquelocal', bodyLimit: SMALL_BODY });
   app.addHook('onClose', () => accounts.close());
   app.decorateRequest('customerId', '');
+  app.decorateRequest('whileWorking', null);
   app.addHook('onRequest', async (request) => {
     // Another website must not be able to act for someone who is signed in here.
     const { origin } = request.headers;
@@ -90,7 +100,7 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
     scope.get('/fonts/:name', (request, reply) => sendStored(reply, fontsDir, (request.params as { name: string }).name));
   }, { prefix: '/view/:key' });
 
-  app.post('/api/login', { bodyLimit: 10_000 }, async (request, reply) => {
+  app.post('/api/login', async (request, reply) => {
     const { username, password } = loginSchema.parse(request.body);
     const visitor = visitorOf(request.ip);
     const name = `${visitor} ${username.trim().toLowerCase()}`;
@@ -110,7 +120,7 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
     return reply.header('set-cookie', cookie(request, '', 0)).send({ ok: true });
   });
 
-  app.post('/api/password', { bodyLimit: 10_000 }, async (request) => {
+  app.post('/api/password', async (request) => {
     const { current, next } = changePasswordSchema.parse(request.body);
     const user = accounts.session(sessionToken(request));
     if (!user) throw new InputError('Sign in first.', 401);
@@ -150,11 +160,34 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
 
   // Everything in here needs a customer's login, and only ever sees that customer's folder.
   await app.register(async (scope) => {
-    scope.addHook('onRequest', async (request) => {
+    scope.addHook('onRequest', async (request, reply) => {
       const user = signedIn(request);
       if (!user.customerId) throw new InputError('This login manages the service. It has no slides or screens.', 403);
       request.customerId = user.customerId;
       request.dataDir = accounts.dataDirOf(user.customerId);
+      // Before anything is received, as that is what takes memory.
+      if (request.method === 'POST' || request.method === 'PUT') {
+        const finish = turns.take(user.customerId);
+        let [answered, working] = [false, false];
+        const check = () => void (answered && !working && finish());
+        // Someone who hangs up must not get another turn while their file is still being checked.
+        request.whileWorking = async (job) => {
+          working = true;
+          try {
+            return await job();
+          } finally {
+            working = false;
+            check();
+          }
+        };
+        reply.raw.once('close', () => {
+          answered = true;
+          check();
+        });
+      }
+    });
+    scope.addHook('onRoute', (route) => {
+      route.bodyLimit ??= MAX_JSON_BYTES;
     });
     // Runs around whatever stores files, so its space is held until it is done, however that ends.
     scope.addHook('onRoute', (route) => {
@@ -162,14 +195,16 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
       const store = route.handler as (request: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
       // How much a presentation adds only shows once its files are known.
       const unknown = ['/api/publish', '/api/import'].includes(route.url);
-      route.handler = async (request, reply) => {
+      route.handler = (request, reply) => request.whileWorking!(async () => {
         const size = Buffer.isBuffer(request.body) ? request.body.length : Number(request.headers['content-length'] ?? route.bodyLimit);
-        await checkSpace(dataDir, reserveBytes + size);
-        return allowance.use(request.customerId, request.dataDir, accounts.customer(request.customerId).maxBytes, unknown ? null : size, (room) => {
+        // The most it can add to the disk: an import unpacks, and publishing copies what is here already.
+        const most = route.url === '/api/import' ? size + BUNDLE_LIMITS.bytes : route.url === '/api/publish' ? size + Math.min(BUNDLE_LIMITS.bytes, await usedBytes(request.dataDir)) : size;
+        const { maxBytes } = accounts.customer(request.customerId);
+        return disk.use(most, () => allowance.use(request.customerId, request.dataDir, maxBytes, unknown ? null : size, (room) => {
           request.room = room;
           return store(request, reply);
-        });
-      };
+        }));
+      });
     });
     // Receiving something can take a while, and the customer may have been paused meanwhile.
     scope.addHook('preHandler', async (request) => void signedIn(request));
@@ -206,7 +241,7 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
   });
 
   // For screens, which have a key of their own instead of a login.
-  app.post('/api/device/check-in', { bodyLimit: 10_000 }, async (request): Promise<z.infer<typeof checkInReplySchema>> => {
+  app.post('/api/device/check-in', async (request): Promise<z.infer<typeof checkInReplySchema>> => {
     const token = deviceToken(request);
     const { revisionId, playing, error, setupKey } = checkInSchema.parse(request.body);
     let device = accounts.deviceByToken(token);
