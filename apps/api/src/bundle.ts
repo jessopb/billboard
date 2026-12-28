@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 import { ZipFile } from 'yazl';
 import { checkEditorDocument, listImages, renameImages } from '@billboard/editor-document';
 import { manifestSchema, projectSchema, type Manifest, type Project } from '@billboard/schema';
+import { checkRoom } from './allowance.ts';
 import { openArchive, type Archive } from './archive.ts';
 import { InputError } from './errors.ts';
 import { sha256, sha256File, withLock } from './files.ts';
@@ -95,11 +97,13 @@ async function checkBundle(archive: Archive, scratch: string): Promise<{ manifes
 }
 
 /** Checks a bundle, stores its images and videos and returns its editable project. */
-export async function importBundle(dataDir: string, file: string): Promise<Project> {
+export async function importBundle(dataDir: string, file: string, room = Infinity): Promise<Project> {
   const archive = await openArchive(file, ALLOWED_PATH, BUNDLE_LIMITS);
   const scratch = path.join(path.dirname(file), randomUUID());
   try {
-    const { project } = await checkBundle(archive, scratch);
+    const { manifest, project } = await checkBundle(archive, scratch);
+    const extra = manifest.files.filter(({ path: name, sha256: checksum }) => (isImage(name) || isVideo(name)) && !existsSync(path.join(dataDir, `assets/${checksum}${path.extname(name)}`)));
+    checkRoom(extra.reduce((total, { path: name }) => total + archive.sizeOf(name), 0), room);
     // Files are stored under their checksum, so an import can't replace a different local file
     // that happens to have the same name.
     const stored = new Map<string, string>();

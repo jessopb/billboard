@@ -8,6 +8,8 @@ const unreadable = () => new InputError('That is not a readable ZIP file.');
 
 export interface Archive {
   names: string[];
+  /** Unpacked. */
+  sizeOf(name: string): number;
   /** Unpacks one file, stopping as soon as it passes `maxBytes`. */
   read(name: string, maxBytes: number): Promise<Buffer>;
   /** Unpacks one file to disk, for files too large to hold in memory. */
@@ -39,6 +41,7 @@ export async function openArchive(file: string, allowed: RegExp, limits: BundleL
 
   return {
     names: [...entries.keys()],
+    sizeOf: (name) => entries.get(name)!.uncompressedSize,
     async read(name, maxBytes) {
       const entry = entries.get(name)!;
       if (entry.uncompressedSize > maxBytes) throw new InputError(`${name} is too large.`);

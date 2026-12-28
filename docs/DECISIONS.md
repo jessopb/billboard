@@ -55,6 +55,10 @@ Status: **proposed** (not yet used in code), **accepted**, or **superseded**.
 | 47 | Suspended and cancelled customers can't sign in, publish, or add screens. Their screens are told there is nothing new | The screens keep playing, need no update for this, and catch up when the customer is reinstated. While paused, a damaged copy can't be repaired | accepted |
 | 48 | An administrator never chooses a customer's password: the server makes one up, shows it once, and it only works for choosing another | Nobody but the customer knows the password in use | accepted |
 | 49 | Suspending stops new requests at once, but a video or import already being received may still be stored | It changes nothing on a screen, and stopping it halfway adds complexity for no gain | accepted |
+| 50 | Limits are set per customer, and no number means no limit. Plans are only a name, not a list to choose from | The owner hasn't decided the plans yet, and existing customers keep what they have | accepted |
+| 51 | Storage counts what is on the disk, and space is held from before a file is received until it is stored | Several uploads at once can't go over the limit together. While one is stored, publishing from another window may have to wait | accepted |
+| 52 | Lowering a limit never deletes anything or stops a screen. Drafts can always be saved | The customer decides what to delete, and nobody loses work over an invoice | accepted |
+| 53 | Unused uploads are deleted when the customer asks, not automatically | Undo, and slides that aren't saved yet, may still need them. The last hour's uploads are always kept | accepted |
 
 ### Consequences to watch
 
@@ -73,7 +77,7 @@ None of these block milestones 1–3.
 | Local admin access | On the device, or through SSH; authenticated LAN access later | Before any network exposure |
 | NUC OS version and display resolution | Current Ubuntu LTS, 1920×1080 landscape | M4 |
 | Several people sharing one customer's slides | One login per customer for now | When needed |
-| Plans, limits, time to pay, and how long to keep a cancelled customer's data | Undecided. Invoices are sent outside Billboard | 8.3 and 8.4 |
+| Plan names and numbers, time to pay, and how long to keep a cancelled customer's data | Undecided. No limits until the administrator sets them. Invoices are sent outside Billboard | Launch, and 8.4 |
 | Can a managed device be overridden locally? | Not while it follows a server; publishing there is refused with an explanation | Revisit with 6.4 |
 | VPS domain and retention policy | Undecided | M7 |
 | Audio, movable video, scheduled playlists | Not in the MVP | After the MVP |

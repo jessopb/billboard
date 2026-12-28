@@ -42,11 +42,20 @@ export async function checkSpace(folder: string, bytes: number): Promise<void> {
   throw new InputError('The server is almost out of space, so this was not stored. Tell the person who runs it.', 507);
 }
 
-/** What everything in a folder takes up. Files may come and go meanwhile. */
-export async function folderBytes(folder: string): Promise<number> {
+/**
+ * What a data folder takes up on the disk, without what is still being received or written. Files
+ * may come and go meanwhile.
+ */
+export async function usedBytes(dataDir: string): Promise<number> {
   let bytes = 0;
-  for (const entry of await readdir(folder, { recursive: true, withFileTypes: true }).catch(() => [])) {
-    if (entry.isFile()) bytes += await stat(path.join(entry.parentPath, entry.name)).then(({ size }) => size, () => 0);
+  // Versions share their videos, which are then on the disk only once.
+  const counted = new Set<number>();
+  for (const entry of await readdir(dataDir, { recursive: true, withFileTypes: true }).catch(() => [])) {
+    if (!entry.isFile() || entry.parentPath === path.join(dataDir, 'tmp') || entry.parentPath.includes(`${path.sep}.tmp-`)) continue;
+    const file = await stat(path.join(entry.parentPath, entry.name)).catch(() => null);
+    if (!file || counted.has(file.ino)) continue;
+    counted.add(file.ino);
+    bytes += file.size;
   }
   return bytes;
 }

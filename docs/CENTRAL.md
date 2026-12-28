@@ -84,7 +84,18 @@ Administrators see this page when they sign in. It lists every customer with the
 
 While a customer is suspended, a screen whose copy gets damaged can't download a new one. Everyone can change their own password: customers under **File**, administrators at the top of the page. That signs them out everywhere else.
 
-Storage counts everything the customer has stored, including earlier published versions, and can be a minute behind. Every change is recorded with who made it; the details show it per customer.
+Storage counts everything the customer has stored, including earlier published versions, and can be a minute behind on this page.
+
+### Plans and limits
+
+Choose a customer to set their plan: its name, how many screens and how much storage it includes, and when it renews. **An empty number means no limit**, which is how every customer starts.
+
+- **Screens** include prepared ones, until their setup key runs out.
+- **At the storage limit** the customer can't upload, publish, import or add templates. They can still save their slides and choose an earlier version, and their screens carry on. **File > Storage** in Studio shows what they use, and lets them delete old versions and unused files.
+- **Lowering a limit** below what someone uses removes nothing. They just can't add more.
+- **The renewal date** is only a reminder: the list marks it from 14 days before, and **Renewal due** shows who to follow up. Nothing is switched off by itself, so suspend someone yourself if they don't pay.
+- **Notes** are for administrators. The customer never sees them.
+ Every change is recorded with who made it; the details show it per customer.
 
 ## Add a screen
 
@@ -139,13 +150,13 @@ In `deploy/server`:
 git pull && docker compose up -d --build
 ```
 
-**The updates that add administrators and the Customers page change the database.** [Back up](#back-up-and-restore) first. Logins, sessions, screens and files are kept. If you have no administrator yet, everyone becomes a customer, so add one afterwards with a name that isn't in use yet: `add-admin NAME`.
+**The updates that add administrators, the Customers page, and plans change the database.** [Back up](#back-up-and-restore) first. Logins, sessions, screens and files are kept. If you have no administrator yet, everyone becomes a customer, so add one afterwards with a name that isn't in use yet: `add-admin NAME`.
 
-To go back to the version before it, restore the backup and then start the older version. If you have no backup, the service left a copy of only the database, made just before it changed it, next to `central.db` in the data volume: `central-before-v4.db` for the Customers page, `central-before-v3.db` for administrators. Use the one from the update you want to undo:
+To go back to the version before it, restore the backup and then start the older version. If you have no backup, the service left a copy of only the database, made just before it changed it, next to `central.db` in the data volume: `central-before-v5.db` for plans and limits, `central-before-v4.db` for the Customers page, `central-before-v3.db` for administrators. Use the one from the update you want to undo:
 
 ```bash
 docker compose stop
-docker run --rm -v billboard-central_data:/data node:24-slim sh -c 'cd /data && test -f central-before-v4.db && rm -f central.db-wal central.db-shm && cp -p central-before-v4.db central.db'
+docker run --rm -v billboard-central_data:/data node:24-slim sh -c 'cd /data && test -f central-before-v5.db && rm -f central.db-wal central.db-shm && cp -p central-before-v5.db central.db'
 ```
 
 Under d.rymcg.tech, use `make stop` and the volume `billboard_data`. Then start the older version. Logins, screens and changes to customers since then are lost. Never start the older version on the changed database: nobody could sign in. Delete the copy once you are happy, as it holds password hashes.
@@ -179,4 +190,4 @@ The backup holds password hashes and everyone's slides, so store it safely.
 - Customers can't see each other's slides, files or screens.
 - One network can have 50 screens waiting for a code, and unknown devices may check in 120 times a minute. A whole IPv6 /64 network counts as one. Only two passwords are checked at a time. Linked screens are not affected by these limits.
 - These limits stop small floods, not large ones. Add rate limits in the reverse proxy, or a service in front of it. **The proxy must set `X-Forwarded-For`,** or all visitors share one limit.
-- There is no limit yet on how much space one customer may use. When less than 2 GB is free, the server refuses new files and publishing from everyone, but drafts, sign-ins and screens carry on. The log then says "Refused to store files".
+- Customers have no storage limit until you set one. When less than 2 GB is free, the server refuses new files and publishing from everyone, but drafts, sign-ins and screens carry on. The log then says "Refused to store files".

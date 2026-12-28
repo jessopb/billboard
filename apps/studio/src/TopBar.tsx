@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from 'react';
-import { Download, FolderOpen, History, Image, KeyRound, LogOut, MonitorPlay, Play, Redo2, Save, Shapes, Tv, Type, Undo2, Upload, Video } from 'lucide-react';
+import { Download, FolderOpen, HardDrive, History, Image, KeyRound, LogOut, MonitorPlay, Play, Redo2, Save, Shapes, Tv, Type, Undo2, Upload, Video } from 'lucide-react';
 import { FileButton } from './FileButton.tsx';
 import type { SlideEditor } from './editor/index.ts';
 import type { Status } from './useTask.ts';
@@ -18,6 +18,7 @@ interface Props {
   onVersions(): void;
   username?: string;
   onScreens(): void;
+  onStorage(): void;
   onPassword(): void;
   onSignOut(): void;
   onPreview(): void;
@@ -62,6 +63,7 @@ export function TopBar({ title, ready, busy, status, hasVideo, editor, username,
           </FileButton>
           <button className="quiet" disabled={!ready || busy} onClick={on.onExport}><Download />Export published</button>
           <button className="quiet" onClick={on.onVersions}><History />Published versions…</button>
+          {username && <button className="quiet" onClick={on.onStorage}><HardDrive />Storage…</button>}
           {username && <button className="quiet" onClick={on.onPassword}><KeyRound />Change password…</button>}
           {username && <button className="quiet" onClick={on.onSignOut}><LogOut />Sign out {username}</button>}
         </div>

@@ -108,8 +108,17 @@ export const deviceSchema = z.object({
 export const screensSchema = z.object({ screens: z.array(deviceSchema), codes: z.boolean() });
 /** Suspended and cancelled customers can't sign in or publish. Their screens keep playing what they have. */
 export const customerStatusSchema = z.enum(['active', 'suspended', 'cancelled']);
+/** What a customer pays for. Without a number there is no limit. `renewsOn` is a reminder only. */
+export const customerPlanSchema = z.object({
+  plan: z.string().trim().max(60),
+  maxScreens: z.int().min(0).max(200).nullable(),
+  maxBytes: z.int().min(0).nullable(),
+  renewsOn: z.iso.date().nullable(),
+});
+/** What a customer sees of that, with what they use now. */
+export const usageSchema = customerPlanSchema.omit({ renewsOn: true }).extend({ screens: z.number(), bytes: z.number() });
 /** A customer, as an administrator sees it: never what is on their slides. */
-export const customerSchema = z.object({
+export const customerSchema = customerPlanSchema.extend({
   id: z.string(),
   name: z.string(),
   status: customerStatusSchema,
@@ -119,6 +128,8 @@ export const customerSchema = z.object({
   lastSignInAt: z.iso.datetime().nullable(),
 });
 export const customerDetailsSchema = customerSchema.extend({
+  /** Only for administrators. */
+  notes: z.string(),
   devices: z.array(deviceSchema),
   users: z.array(z.object({ username: z.string(), lastSignInAt: z.iso.datetime().nullable(), mustChange: z.boolean() })),
   log: z.array(z.object({ at: z.iso.datetime(), actor: z.string(), action: z.string(), username: z.string() })),
@@ -145,6 +156,8 @@ export const checkInReplySchema = z.discriminatedUnion('paired', [
 ]);
 
 export type CustomerStatus = z.infer<typeof customerStatusSchema>;
+export type CustomerPlan = z.infer<typeof customerPlanSchema>;
+export type Usage = z.infer<typeof usageSchema>;
 export type Customer = z.infer<typeof customerSchema>;
 export type CustomerDetails = z.infer<typeof customerDetailsSchema>;
 export type NewLogin = z.infer<typeof newLoginSchema>;

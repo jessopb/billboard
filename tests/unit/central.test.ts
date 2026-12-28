@@ -466,7 +466,7 @@ test('upgrading keeps every login, session, screen and file, makes nobody an adm
   const files = async () => (await readdir(path.join(old, 'accounts'), { recursive: true })).sort();
   const before = await files();
   // Left by an earlier upgrade that was undone.
-  await writeFile(path.join(old, 'central-before-v4.db'), 'out of date');
+  await writeFile(path.join(old, 'central-before-v5.db'), 'out of date');
 
   for (let i = 0; i < 2; i++) {
     const upgraded = await buildCentralApp({ ...shared, dataDir: old });
@@ -483,7 +483,7 @@ test('upgrading keeps every login, session, screen and file, makes nobody an adm
   expect(await files()).toEqual(before);
 
   // The copy made beforehand is what the previous version needs to start again.
-  const copy = path.join(old, 'central-before-v4.db');
+  const copy = path.join(old, 'central-before-v5.db');
   expect((await stat(copy)).mode & 0o777).toBe(0o600);
   const saved = new DatabaseSync(copy);
   expect(saved.prepare('SELECT username FROM accounts ORDER BY username').all().map((row) => row.username)).toEqual(['admin', 'ann', 'bob']);

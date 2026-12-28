@@ -163,7 +163,13 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
 
   editor.on('component:selected component:deselected component:add component:remove component:styleUpdate component:resize rte:disable undo redo', emitState);
   // The change counter resets on load, so it marks real edits only.
-  editor.on('update', () => ready && onEdit());
+  editor.on('update', () => {
+    unreported = false;
+    if (ready) onEdit();
+  });
+  // GrapesJS reports a change a little after making it, and later still on a busy computer.
+  let unreported = false;
+  editor.on('updateBefore', () => (unreported = true));
   editor.on('canvas:frame:load:body', prepareRoot);
   // GrapesJS sets this private flag to swallow the click after a drag. Chrome doesn't send
   // that click for direct drags, so the flag would swallow the user's next one instead.
@@ -326,8 +332,10 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
       finishLive();
       const view = editor.getEditing()?.getView() as { disableEditing?(): Promise<void> } | undefined;
       await view?.disableEditing?.();
-      // GrapesJS reports the change slightly later.
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      // Otherwise a change that is about to be saved would count as a newer one. Gives up after a second.
+      const until = Date.now() + 1000;
+      do await new Promise((resolve) => setTimeout(resolve, 20));
+      while (unreported && Date.now() < until);
     },
     getDocument: () => ({ engine: ENGINE, data: editor.getProjectData() }),
 

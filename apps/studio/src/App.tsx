@@ -8,6 +8,7 @@ import { Inspector } from './Inspector.tsx';
 import { Preview } from './Preview.tsx';
 import { Screens } from './Screens.tsx';
 import { Slides } from './Slides.tsx';
+import { Storage } from './Storage.tsx';
 import { TopBar } from './TopBar.tsx';
 import { Versions } from './Versions.tsx';
 import { useTask } from './useTask.ts';
@@ -25,6 +26,7 @@ export function App({ username, onPassword = () => {} }: { username?: string; on
   const [contents, setContents] = useState<ReadonlyMap<string, SlideContent>>(new Map());
   const [screens, setScreens] = useState(false);
   const [history, setHistory] = useState(false);
+  const [storage, setStorage] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const openIndex = slides.findIndex((slide) => slide.id === openId);
   const openedSlide = slides[openIndex];
@@ -201,6 +203,7 @@ export function App({ username, onPassword = () => {} }: { username?: string; on
         onExport={exportPublished}
         username={username}
         onScreens={() => setScreens(true)}
+        onStorage={() => setStorage(true)}
         onPassword={onPassword}
         onSignOut={leave}
         onVersions={() => setHistory(true)}
@@ -226,6 +229,7 @@ export function App({ username, onPassword = () => {} }: { username?: string; on
       </main>
       <Inspector {...{ state, editor, busy }} slide={project ? openedSlide : undefined} number={openIndex + 1} onSlide={changeSlide} onVideo={addVideo} onBackgroundImage={addBackgroundImage} onReplaceImage={replaceImage} onKeep={keepAsTemplate} />
       {screens && <Screens onClose={() => setScreens(false)} />}
+      {storage && <Storage onVersions={() => setHistory(true)} onClose={() => setStorage(false)} />}
       {history && <Versions onClose={() => setHistory(false)} />}
       {choosing && project && <Gallery canvas={project.canvas} onChoose={addSlide} onClose={() => setChoosing(false)} />}
       {preview && project && <Preview {...preview} canvas={project.canvas} onClose={() => setPreview(null)} />}

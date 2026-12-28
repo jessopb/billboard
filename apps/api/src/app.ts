@@ -22,6 +22,8 @@ declare module 'fastify' {
   interface FastifyRequest {
     /** The folder this request may use. Set before any presentation route runs. */
     dataDir: string;
+    /** How many bytes this request may add to that folder. */
+    room: number;
   }
 }
 
@@ -69,6 +71,7 @@ export async function buildBase({ fontsDir, web, trustProxy = false }: { fontsDi
   }
 
   app.decorateRequest('dataDir', '');
+  app.decorateRequest('room', Infinity);
 
   // Slides run without an origin of their own, so browsers treat their fonts as cross-origin.
   // This also applies to every `sendFile`, so it must never match anything but fonts.
@@ -144,7 +147,7 @@ export function addPresentationRoutes(app: FastifyInstance, fontsDir: string, be
   app.post('/api/publish', async (request) => {
     const { project, slides } = publishSchema.parse(request.body);
     beforeChangingScreen();
-    return publish(request.dataDir, fontsDir, project, slides);
+    return publish(request.dataDir, fontsDir, project, slides, { room: request.room });
   });
 
   app.get('/api/export', async (request, reply) => {
@@ -157,7 +160,7 @@ export function addPresentationRoutes(app: FastifyInstance, fontsDir: string, be
   /** Replaces the draft, never what is playing. The old draft is kept in `backups/`. */
   app.post('/api/import', { bodyLimit: BUNDLE_LIMITS.bytes }, async (request) => {
     if (!(request.body instanceof Readable)) throw new InputError('Send a ZIP file.');
-    const project = await withUpload(request.dataDir, request.body, BUNDLE_LIMITS.bytes, (file) => importBundle(request.dataDir, file));
+    const project = await withUpload(request.dataDir, request.body, BUNDLE_LIMITS.bytes, (file) => importBundle(request.dataDir, file, request.room));
     const backups = path.join(request.dataDir, 'backups');
     await mkdir(backups, { recursive: true });
     await copyFile(projectFile(request), path.join(backups, `project-${new Date().toISOString().replaceAll(':', '-')}.json`));

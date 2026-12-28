@@ -1,4 +1,4 @@
-import { customerDetailsSchema, customerSchema, newLoginSchema, projectSchema, screensSchema, sessionSchema, setupKeySchema, templateSchema, versionSchema, type CustomerStatus, type Project, type Session, type SlideContent, type Template } from '@billboard/schema';
+import { customerDetailsSchema, customerSchema, newLoginSchema, projectSchema, screensSchema, sessionSchema, setupKeySchema, templateSchema, usageSchema, versionSchema, type CustomerPlan, type CustomerStatus, type Project, type Session, type SlideContent, type Template } from '@billboard/schema';
 
 async function send(url: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(url, init);
@@ -34,7 +34,11 @@ export const loadCustomer = async (id: string) => customerDetailsSchema.parse(aw
 /** Both return a password that is shown once, and has to be changed at the next sign-in. */
 export const addCustomer = async (name: string, username: string) => newLoginSchema.parse(await request('/api/admin/customers', json('POST', { name, username })));
 export const resetPassword = async (id: string, username: string) => newLoginSchema.parse(await request(`/api/admin/customers/${id}/password`, json('POST', { username })));
-export const changeCustomer = (id: string, changes: { name?: string; status?: CustomerStatus }) => request(`/api/admin/customers/${id}`, json('PUT', changes));
+export const changeCustomer = (id: string, changes: Partial<CustomerPlan & { name: string; status: CustomerStatus; notes: string }>) => request(`/api/admin/customers/${id}`, json('PUT', changes));
+
+export const loadUsage = async () => usageSchema.parse(await request('/api/usage'));
+/** Deletes uploads that nothing uses anymore, and returns what is left. */
+export const removeUnused = async () => usageSchema.parse(await request('/api/cleanup', { method: 'POST' }));
 
 export const loadScreens = async () => screensSchema.parse(await request('/api/devices'));
 /** Returns the one-time key that links the kiosk to this account. */

@@ -1,12 +1,14 @@
-import type { FastifyRequest } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { checkInReplySchema, checkInSchema, type Device, type Screens, type Session } from '@billboard/schema';
+import { checkInReplySchema, checkInSchema, type Device, type Screens, type Session, type Usage } from '@billboard/schema';
 import { Accounts, PairingCodes, RateLimit, TryLimit, type User, viewKey, visitorOf } from './accounts.ts';
 import { addAdminRoutes } from './adminRoutes.ts';
 import { addFileRoutes, addPresentationRoutes, buildBase, prepareDataDir, sendStored, type WebOptions } from './app.ts';
 import { exportBundle } from './bundle.ts';
+import { Allowance } from './allowance.ts';
+import { removeUnused } from './cleanup.ts';
 import { InputError } from './errors.ts';
-import { checkSpace, MB } from './files.ts';
+import { checkSpace, MB, usedBytes } from './files.ts';
 import { readActive } from './revisions.ts';
 
 /** Screens check in every 10 seconds; this allows for a few missed ones. */
@@ -51,6 +53,7 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
   const accounts = new Accounts(dataDir);
   for (const { id } of accounts.customers()) await prepareDataDir(accounts.dataDirOf(id), sampleDir);
   const codes = new PairingCodes();
+  const allowance = new Allowance();
   // Enough for a store's worth of new screens behind one address.
   const unknownScreens = new RateLimit(120);
   const [perName, perAddress] = [new TryLimit(10), new TryLimit(100)];
@@ -152,7 +155,21 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
       if (!user.customerId) throw new InputError('This login manages the service. It has no slides or screens.', 403);
       request.customerId = user.customerId;
       request.dataDir = accounts.dataDirOf(user.customerId);
-      if (request.method === 'POST' && STORES_FILES.has(request.routeOptions.url ?? '')) await checkSpace(dataDir, reserveBytes + (Number(request.headers['content-length']) || 0));
+    });
+    // Runs around whatever stores files, so its space is held until it is done, however that ends.
+    scope.addHook('onRoute', (route) => {
+      if (route.method !== 'POST' || !STORES_FILES.has(route.url)) return;
+      const store = route.handler as (request: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
+      // How much a presentation adds only shows once its files are known.
+      const unknown = ['/api/publish', '/api/import'].includes(route.url);
+      route.handler = async (request, reply) => {
+        const size = Buffer.isBuffer(request.body) ? request.body.length : Number(request.headers['content-length'] ?? route.bodyLimit);
+        await checkSpace(dataDir, reserveBytes + size);
+        return allowance.use(request.customerId, request.dataDir, accounts.customer(request.customerId).maxBytes, unknown ? null : size, (room) => {
+          request.room = room;
+          return store(request, reply);
+        });
+      };
     });
     // Receiving something can take a while, and the customer may have been paused meanwhile.
     scope.addHook('preHandler', async (request) => void signedIn(request));
@@ -160,6 +177,15 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
     scope.get('/api/active', async (request) => ({ manifest: await readActive(request.dataDir), filesBase: filesBase(request) }));
 
     scope.get('/api/devices', async (request): Promise<Screens> => ({ screens: await screensOf(request.customerId), codes: pairingCodes }));
+    const usageOf = async (request: FastifyRequest): Promise<Usage> => {
+      const { plan, maxScreens, maxBytes } = accounts.customer(request.customerId);
+      return { plan, maxScreens, maxBytes, screens: accounts.screenCount(request.customerId), bytes: await usedBytes(request.dataDir) };
+    };
+    scope.get('/api/usage', usageOf);
+    scope.post('/api/cleanup', async (request) => {
+      await removeUnused(request.dataDir);
+      return usageOf(request);
+    });
     scope.post('/api/devices/prepare', async (request) => ({ setupKey: accounts.prepareDevice(request.customerId, prepareDeviceSchema.parse(request.body).name) }));
     scope.post('/api/devices', async (request) => {
       const { code, name } = addDeviceSchema.parse(request.body);
