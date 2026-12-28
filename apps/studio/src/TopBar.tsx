@@ -35,7 +35,10 @@ export function TopBar({ title, ready, busy, status, hasVideo, editor, username,
   );
   return (
     <header>
-      <h1>{title}</h1>
+      <div className="title">
+        <h1>{title}</h1>
+        {username && <p title={`Signed in as ${username}`}>Signed in as {username}</p>}
+      </div>
 
       <div className="group" role="group" aria-label="Add">
         {add('Text', <Type />, () => editor.current?.addText())}
