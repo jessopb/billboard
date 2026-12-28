@@ -4,12 +4,12 @@ services:
   billboard:
     build:
       context: ../..
-      dockerfile: deploy/central/Dockerfile
+      dockerfile: deploy/server/Dockerfile
     init: true
     restart: unless-stopped
     environment:
       # The address people and screens use, without https://
-      BILLBOARD_ALLOWED_HOSTS: ${BILLBOARD_HOSTNAME:?Set BILLBOARD_HOSTNAME in deploy/central/.env}
+      BILLBOARD_ALLOWED_HOSTS: ${BILLBOARD_HOSTNAME:?Set BILLBOARD_HOSTNAME in deploy/server/.env}
       # Set to off when every kiosk is prepared with a setup key.
       BILLBOARD_PAIRING_CODES: ${BILLBOARD_PAIRING_CODES:-on}
     volumes:

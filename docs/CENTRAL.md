@@ -32,12 +32,12 @@ What you publish on the server now appears in this Player. Publishing in the loc
 
 ## Install
 
-If you use d.rymcg.tech, follow [its own guide](../deploy/billboard/README.md) instead of this section.
+If you use d.rymcg.tech, follow [its own guide](../deploy/server/d.ry/billboard/README.md) instead of this section.
 
 You need a Linux server with Docker, a domain name that points to it, and a reverse proxy that provides HTTPS, such as Traefik, Caddy or nginx.
 
 ```bash
-git clone YOUR_REPOSITORY billboard && cd billboard/deploy/central
+git clone YOUR_REPOSITORY billboard && cd billboard/deploy/server
 cp .env.example .env      # then set BILLBOARD_HOSTNAME
 docker compose up -d --build
 ```
@@ -84,7 +84,7 @@ Kiosks installed with an earlier version left that file readable by every user o
    ```
 2. The TV shows a code in the corner. In Studio on the server, open **Screens** and enter it with a name.
 
-If you prepare every kiosk yourself, set `BILLBOARD_PAIRING_CODES=off` in `deploy/central/.env`. Unknown devices then get nothing from the server.
+If you prepare every kiosk yourself, set `BILLBOARD_PAIRING_CODES=off` in `deploy/server/.env`. Unknown devices then get nothing from the server.
 
 From then on the screen follows that account. Publishing on the kiosk itself is refused, so the two can't disagree. To make it independent again, remove the screen in Studio, remove the setting, and restart the service.
 
@@ -106,9 +106,13 @@ A presentation can hold up to 1,000 MB and 2,000 files. Publishing refuses more,
 
 ## Update
 
+In `deploy/server`:
+
 ```bash
 git pull && docker compose up -d --build
 ```
+
+If you installed from `deploy/central`, that folder is now `deploy/server`. Git doesn't move your settings, so run `mv -n deploy/central/.env deploy/server/` from the root of the repository after pulling, then continue in the new folder. The data stays where it is.
 
 ## Back up and restore
 

@@ -1,9 +1,9 @@
-# The central service behind d.rymcg.tech's Traefik. Without d.rymcg.tech, use ../central instead.
+# The central service behind d.rymcg.tech's Traefik. Without d.rymcg.tech, use ../../compose.yaml instead.
 services:
   billboard:
     build:
-      context: ../..
-      dockerfile: deploy/central/Dockerfile
+      context: ../../../..
+      dockerfile: deploy/server/Dockerfile
     init: true
     restart: unless-stopped
     environment:
