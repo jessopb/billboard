@@ -35,5 +35,7 @@ export const studioProxy = {
 /** The Player's own port only reaches what playback needs: no drafts, uploads or publishing. */
 export const playerProxy = {
   '^/api/active$': api,
+  // What the Player says it is showing.
+  '^/api/playback$': api,
   '^/revisions/[\\w-]+/(?:slides|assets|fonts)/[\\w-]+\\.\\w+$': api,
 };

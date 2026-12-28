@@ -2,7 +2,7 @@
 
 Local-first digital signage: design slides in a browser and loop them fullscreen on a store TV, with no internet needed. See `BILLBOARD_SPEC.md` for the brief and `docs/PLAN.md` for progress.
 
-You can design slides, upload images and background videos, publish, and watch the result loop in the Player. Presentations can be exported and imported as ZIP files. To put it on a store TV, see `docs/NUC.md`. There is no login or remote management yet.
+You can design slides, upload images and background videos, publish, and watch the result loop in the Player. Presentations can be exported and imported as ZIP files. To put it on a store TV, see `docs/NUC.md`. To manage screens from one server with logins, see `docs/CENTRAL.md`.
 
 ## Run it
 
@@ -38,8 +38,8 @@ Press **Publish** in Studio and the Player picks up the change within a few seco
 
 All optional. Copy `.env.example` to `.env`, edit it, and restart `npm run dev`.
 
-Studio has no login yet. If you put it behind a reverse proxy, restrict who can reach it there.
+The Studio you run on your own computer or a kiosk has no login, so keep it on that machine. If you put it behind a reverse proxy, restrict who can reach it there. Only the [central server](docs/CENTRAL.md) has logins.
 
 ## Central server
 
-Optional: people sign in on one server and publish to their own kiosks. `npm run dev:sync` tries it out on this computer. See [docs/CENTRAL.md](docs/CENTRAL.md).
+Optional: people sign in on one server and publish to their own kiosks. `npm run dev:sync` tries it out on this computer, and `BILLBOARD_SERVER=https://billboard.example.com npm run dev` makes the development Player a kiosk of a real server. See [docs/CENTRAL.md](docs/CENTRAL.md).
