@@ -9,6 +9,8 @@ config-hook:
 	@${BIN}/reconfigure ${ENV_FILE} BILLBOARD_INSTANCE=$${instance:-default}
 	@${BIN}/reconfigure_ask_validate_regex ${ENV_FILE} BILLBOARD_PAIRING_CODES "Let new screens show a pairing code? Enter on, or off if you prepare every screen with a setup key" on "^(on|off)$$"
 	@echo ""
+	@node initial-account.mjs configure ${ENV_FILE} ${BIN}
+	@echo ""
 
 .PHONY: override-hook
 override-hook:
@@ -21,7 +23,7 @@ install-hook-pre:
 .PHONY: install-hook
 install-hook:
 	@echo
-	@echo "New here? There is no public sign-up. Add the first account with the target: add-account name=NAME"
+	@node initial-account.mjs install ${ENV_FILE}
 
 .PHONY: shell # Enter container shell
 shell:

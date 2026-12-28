@@ -47,6 +47,7 @@ Status: **proposed** (not yet used in code), **accepted**, or **superseded**.
 | 39 | Publishing enforces the limits that installing does, on every service | A version that screens or an import would refuse must never become the active one | accepted |
 | 40 | The Player reports what it shows, and only the kiosk's own (`?screen`) counts | A download is not proof that anything is on the TV | accepted |
 | 41 | Saving a draft uses the same editor check as publishing | Studio can't open a draft that fails it, so saving one would lose the slides | accepted |
+| 42 | With d.rymcg.tech, installing creates the first account, only when there are none | A new operator can sign in without another command. It has no special rights, and later installs never touch accounts | accepted |
 
 ### Consequences to watch
 
