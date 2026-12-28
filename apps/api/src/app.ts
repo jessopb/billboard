@@ -44,9 +44,12 @@ export async function prepareDataDir(dataDir: string, sampleDir: string): Promis
   if (!existsSync(projectFile)) await cp(path.join(sampleDir, 'project.json'), projectFile);
 }
 
+/** Slides, as Studio sends them. */
+export const MAX_JSON_BYTES = 10 * MB;
+
 /** What the local and the central service have in common: errors, uploads, and the web apps. */
-export async function buildBase({ fontsDir, web, trustProxy = false }: { fontsDir: string; web?: WebOptions; trustProxy?: boolean | string }) {
-  const app = Fastify({ bodyLimit: 10 * MB, trustProxy });
+export async function buildBase({ fontsDir, web, trustProxy = false, bodyLimit = MAX_JSON_BYTES }: { fontsDir: string; web?: WebOptions; trustProxy?: boolean | string; bodyLimit?: number }) {
+  const app = Fastify({ bodyLimit, trustProxy });
   app.setErrorHandler((error: Error & { statusCode?: number }, _request, reply) => {
     if (error instanceof z.ZodError) return reply.code(400).send({ error: 'Invalid data.', issues: error.issues });
     if (error instanceof EditorDocumentError) return reply.code(400).send({ error: error.message });
@@ -56,7 +59,13 @@ export async function buildBase({ fontsDir, web, trustProxy = false }: { fontsDi
     if (unexpected) console.error(error);
     return reply.code(status).send({ error: unexpected ? 'Something went wrong in the local API.' : error.message });
   });
-  app.addHook('onSend', async (_request, reply) => void reply.header('x-content-type-options', 'nosniff'));
+  app.addHook('onSend', async (request, reply) => {
+    reply.header('x-content-type-options', 'nosniff');
+    // Another website must not show Studio inside its own page, and trick people into clicking there.
+    reply.header('x-frame-options', 'SAMEORIGIN');
+    reply.header('referrer-policy', 'same-origin');
+    if (request.url.startsWith('/api/')) reply.header('cache-control', 'no-store');
+  });
   app.addContentTypeParser(/^image\//, { parseAs: 'buffer' }, (_request, body, done) => done(null, body));
   // Passed on as a stream, so large files never sit in memory.
   app.addContentTypeParser(/^(?:video\/|application\/zip$)/, (_request, payload, done) => done(null, payload));

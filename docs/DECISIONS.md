@@ -59,6 +59,7 @@ Status: **proposed** (not yet used in code), **accepted**, or **superseded**.
 | 51 | Storage counts what is on the disk, and space is held from before a file is received until it is stored | Several uploads at once can't go over the limit together. While one is stored, publishing from another window may have to wait | accepted |
 | 52 | Lowering a limit never deletes anything or stops a screen. Drafts can always be saved | The customer decides what to delete, and nobody loses work over an invoice | accepted |
 | 53 | Unused uploads are deleted when the customer asks, not automatically | Undo, and slides that aren't saved yet, may still need them. The last hour's uploads are always kept | accepted |
+| 54 | Space on the disk is held for the most a request could add, before it is received. A customer can send four things at once | One customer could otherwise fill the disk or the memory for everyone. An import holds 1 GB, so on a small disk only one may fit at a time | accepted |
 
 ### Consequences to watch
 

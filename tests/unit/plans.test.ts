@@ -152,7 +152,7 @@ test('many uploads at once never go over the limit together', async () => {
   const codes = (await Promise.all(images.map((image) => ann.upload(image)))).map(({ statusCode }) => statusCode);
   expect(codes.filter((code) => code === 200).length).toBeGreaterThanOrEqual(1);
   expect(codes.filter((code) => code === 200).length).toBeLessThanOrEqual(2);
-  expect(codes.every((code) => [200, 409, 507].includes(code))).toBe(true);
+  expect(codes.every((code) => [200, 409, 429, 507].includes(code))).toBe(true);
   expect((await ann.usage()).bytes).toBeLessThanOrEqual(maxBytes);
   // Whatever was held is given back.
   for (const image of images) await ann.upload(image);

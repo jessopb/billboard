@@ -5,6 +5,8 @@ import { MB, sha256File } from './files.ts';
 
 export const MAX_VIDEO_BYTES = 200 * MB;
 const MAX_INDEX_BYTES = 20 * MB;
+/** Real videos have a few parts before their index. Without a limit, a made-up file could have millions. */
+const MAX_PARTS = 10_000;
 const HELP = 'Use an MP4 with H.264 video, or a WebM.';
 
 /** Checks a video's container and format, and returns its file extension. It is not decoded. */
@@ -21,7 +23,7 @@ export async function checkVideo(file: string): Promise<'mp4' | 'webm'> {
     if (start.toString('latin1', 4, 8) !== 'ftyp') throw new InputError(`That file is not a supported video. ${HELP}`);
 
     // An MP4 is a row of boxes. The "moov" box says which formats are inside.
-    for (let at = 0; at + 16 <= size; ) {
+    for (let at = 0, parts = 0; at + 16 <= size && parts < MAX_PARTS; parts++) {
       const header = await read(at, 16);
       let length = header.readUInt32BE(0);
       if (length === 1) length = Number(header.readBigUInt64BE(8));

@@ -34,12 +34,9 @@ export async function writeAtomic(file: string, content: string | Buffer, mode?:
   await rename(temporary, file);
 }
 
-/** Refuses to store more when less than `bytes` would be free. Several at once can still pass together. */
-export async function checkSpace(folder: string, bytes: number): Promise<void> {
+export async function freeBytes(folder: string): Promise<number> {
   const { bavail, bsize } = await statfs(folder);
-  if (bavail * bsize >= bytes) return;
-  console.warn(`Refused to store files: only ${Math.round((bavail * bsize) / MB)} MB is free on the server.`);
-  throw new InputError('The server is almost out of space, so this was not stored. Tell the person who runs it.', 507);
+  return bavail * bsize;
 }
 
 /**
