@@ -227,12 +227,12 @@ test('a database with administrators but no customer states is upgraded, after m
   const folder = path.join(dir, 'version3');
   new Accounts(folder).close();
   const db = new DatabaseSync(path.join(folder, 'central.db'));
-  db.exec(`ALTER TABLE customers DROP COLUMN status; ALTER TABLE users DROP COLUMN must_change; ALTER TABLE users DROP COLUMN last_sign_in; ALTER TABLE log DROP COLUMN customer;
+  db.exec(`ALTER TABLE customers DROP COLUMN status; ${['plan', 'max_screens', 'max_bytes', 'renews_on', 'notes'].map((name) => `ALTER TABLE customers DROP COLUMN ${name};`).join(' ')} ALTER TABLE users DROP COLUMN must_change; ALTER TABLE users DROP COLUMN last_sign_in; ALTER TABLE log DROP COLUMN customer;
     INSERT INTO customers VALUES ('c', 'ann'); INSERT INTO users VALUES ('u', 'ann', 'x', 0, 'c'), ('o', 'owner', 'x', 1, NULL); PRAGMA user_version = 3;`);
   db.close();
   const accounts = new Accounts(folder);
-  expect(accounts.customers()).toEqual([{ id: 'c', name: 'ann', status: 'active' }]);
+  expect(accounts.customers()).toEqual([{ id: 'c', name: 'ann', status: 'active', plan: '', maxScreens: null, maxBytes: null, renewsOn: null, notes: '' }]);
   expect(accounts.list()).toMatchObject([{ username: 'ann', admin: false, mustChange: false }, { username: 'owner', admin: true, mustChange: false }]);
   accounts.close();
-  expect(await readdir(folder)).toContain('central-before-v4.db');
+  expect(await readdir(folder)).toContain('central-before-v5.db');
 });

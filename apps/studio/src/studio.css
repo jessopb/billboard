@@ -75,6 +75,11 @@ header .group + .group { border-left: 1px solid var(--line); padding-left: 12px;
 .status.done::before { background: #5dbb7d; }
 .status.failed { color: #ff9d92; }
 .status.failed::before { background: #ff7a6b; }
+/* The reason for a failure can be long, and the top bar has little room. */
+@media (min-width: 1101px) {
+  .studio > header .status.failed { position: absolute; z-index: 2; top: 64px; left: 50%; translate: -50% 0; width: max-content; max-width: 560px; padding: 10px 14px; display: block; text-align: left; background: var(--panel); border: 1px solid #ff7a6b; border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.4); pointer-events: none; }
+  .status.failed + .group { margin-left: auto; }
+}
 .menu { inset: 50px 12px auto auto; margin: 0; padding: 6px; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 30px rgb(0 0 0 / 0.45); }
 .menu:popover-open { display: grid; }
 .menu button { justify-content: start; }
@@ -143,6 +148,11 @@ aside .back { justify-self: start; height: 26px; margin-left: -8px; padding: 0 8
 .admin th { color: var(--muted); font-weight: 500; }
 .admin th, .admin td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); text-align: left; }
 .admin td button { padding: 0 8px; margin-left: -8px; font-weight: 600; }
+.screens form.plan { grid-template-columns: 1fr 1fr; }
+.plan .wide { grid-column: 1 / -1; }
+.plan button { justify-self: start; }
+textarea { width: 100%; padding: 7px 9px; font: inherit; color: var(--text); background: var(--control); border: 1px solid transparent; border-radius: 6px; resize: vertical; }
+progress { width: 100%; accent-color: var(--accent); }
 .customer .history li { padding: 4px 0; border: 0; }
 .customer .group button { min-width: 90px; }
 .customer p .status { display: inline; }

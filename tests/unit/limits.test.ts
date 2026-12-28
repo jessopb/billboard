@@ -23,7 +23,7 @@ beforeEach(async () => {
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
 const publishWith = (limits: Partial<BundleLimits>) =>
-  publish(server, 'packages/fonts/files', project, [{ id: 'slide-1', html: 'x'.repeat(5000), css: '' }], { ...BUNDLE_LIMITS, ...limits });
+  publish(server, 'packages/fonts/files', project, [{ id: 'slide-1', html: 'x'.repeat(5000), css: '' }], { limits: { ...BUNDLE_LIMITS, ...limits } });
 async function sizesOf(manifest: Manifest) {
   const names = ['manifest.json', ...manifest.files.map((file) => file.path)];
   return Promise.all(names.map(async (name) => ({ path: name, size: (await stat(path.join(server, 'revisions', manifest.revisionId, name))).size })));
@@ -62,7 +62,7 @@ test('several videos that each fit can still be too much together', async () => 
   for (const name of ['a', 'b', 'c']) await writeFile(path.join(server, `assets/${name}.mp4`), Buffer.alloc(1_000_000, name));
   const [page] = project.editorDocument.data.pages as { frames: unknown }[];
   const large = { ...project, slides, editorDocument: { ...project.editorDocument, data: { ...project.editorDocument.data, pages: slides.map(({ id }) => ({ id, frames: page!.frames })) } } };
-  const attempt = (bytes: number) => publish(server, 'packages/fonts/files', large, slides.map(({ id }) => ({ id, html: 'x', css: '' })), { ...BUNDLE_LIMITS, video: 1_100_000, bytes });
+  const attempt = (bytes: number) => publish(server, 'packages/fonts/files', large, slides.map(({ id }) => ({ id, html: 'x', css: '' })), { limits: { ...BUNDLE_LIMITS, video: 1_100_000, bytes } });
   await expect(attempt(2_900_000)).rejects.toThrow(/fewer or smaller videos/);
   expect(existsSync(path.join(server, 'active.json'))).toBe(false);
   await attempt(5_000_000);

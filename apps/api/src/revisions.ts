@@ -7,9 +7,10 @@ import { fontFiles } from '@billboard/fonts';
 import { buildSlideDocument } from '@billboard/renderer';
 import { manifestSchema, type Manifest, type Project, type SlideContent, type Version } from '@billboard/schema';
 import { z } from 'zod';
+import { checkRoom } from './allowance.ts';
 import { InputError } from './errors.ts';
 import { sha256, sha256File, withLock, writeAtomic, writeDurable } from './files.ts';
-import { BUNDLE_LIMITS, checkBundleSize, type SizedFile } from './limits.ts';
+import { BUNDLE_LIMITS, checkBundleSize, isVideo, type SizedFile } from './limits.ts';
 
 /** Adds a stored video without using more disk space where possible. Stored files never change. */
 async function shareVideo(from: string, to: string): Promise<string> {
@@ -25,7 +26,7 @@ async function shareVideo(from: string, to: string): Promise<string> {
 }
 
 /** Writes a complete new revision, then makes it the active one. */
-export async function publish(dataDir: string, fontsDir: string, project: Project, contents: SlideContent[], limits = BUNDLE_LIMITS): Promise<Manifest> {
+export async function publish(dataDir: string, fontsDir: string, project: Project, contents: SlideContent[], { limits = BUNDLE_LIMITS, room = Infinity } = {}): Promise<Manifest> {
   checkEditorDocument(project);
   const byId = new Map(contents.map((content) => [content.id, content]));
   if (byId.size !== contents.length || byId.size !== project.slides.length) {
@@ -78,6 +79,8 @@ export async function publish(dataDir: string, fontsDir: string, project: Projec
     });
     const manifestText = JSON.stringify(manifest, null, 2);
     checkBundleSize([...sizes, { path: 'manifest.json', size: Buffer.byteLength(manifestText) }], limits);
+    // Videos are shared with the library, so they take no extra space.
+    checkRoom(sizes.reduce((total, { path: name, size }) => total + (isVideo(name) ? 0 : size), Buffer.byteLength(manifestText)), room);
     await writeDurable(path.join(work, 'manifest.json'), manifestText);
     await withLock(dataDir, async () => {
       await rename(work, path.join(revisions, revisionId));

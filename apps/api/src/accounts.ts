@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { CustomerStatus, NewLogin } from '@billboard/schema';
+import type { CustomerPlan, CustomerStatus, NewLogin } from '@billboard/schema';
 import { InputError } from './errors.ts';
 
 const MAX_DEVICES = 200;
@@ -13,7 +13,7 @@ const COST: ScryptOptions = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }
 export const MIN_PASSWORD = 10;
 
 /** Which tables the database has. Older ones are brought up to date when it is opened. */
-const VERSION = 4;
+const VERSION = 5;
 
 /** Someone who signs in: an administrator of the service, or a customer's own login. */
 export interface User {
@@ -26,12 +26,14 @@ export interface User {
   lastSignInAt: number | null;
 }
 /** Whoever the slides, files and screens belong to. The ID is also the name of its folder. */
-export interface CustomerRow { id: string; name: string; status: CustomerStatus }
+export interface CustomerRow extends CustomerPlan { id: string; name: string; status: CustomerStatus; notes: string }
 /** `username` is the login it was about, or the customer's name. */
 export interface LogEntry { at: number; actor: string; action: string; username: string }
 type UserRow = Omit<User, 'admin' | 'mustChange'> & { admin: number; mustChange: number };
 const USER = 'u.id, u.username, u.admin, u.customer AS customerId, u.must_change AS mustChange, u.last_sign_in AS lastSignInAt';
 const toUser = (row: UserRow): User => ({ ...row, admin: row.admin === 1, mustChange: row.mustChange === 1 });
+const describePlan = ({ plan, maxScreens, maxBytes, renewsOn }: CustomerPlan) =>
+  [plan || 'no name', `screens: ${maxScreens ?? 'no limit'}`, `storage: ${maxBytes === null ? 'no limit' : `${maxBytes / 1024 / 1024} MB`}`, `renews: ${renewsOn ?? 'not set'}`].join(', ');
 const COMMAND_LINE = 'command line';
 const PAUSED = 'This account is not active. Contact the person who runs this service.';
 /** For SQL about a user `u`: administrators, and customers whose service is not paused. */
@@ -167,6 +169,16 @@ export class Accounts {
           ALTER TABLE log ADD COLUMN customer TEXT REFERENCES customers ON DELETE SET NULL;
         `);
       }
+      // Without a number there is no limit, as before.
+      if (version < 5) {
+        this.#db.exec(`
+          ALTER TABLE customers ADD COLUMN plan TEXT NOT NULL DEFAULT '';
+          ALTER TABLE customers ADD COLUMN max_screens INTEGER;
+          ALTER TABLE customers ADD COLUMN max_bytes INTEGER;
+          ALTER TABLE customers ADD COLUMN renews_on TEXT;
+          ALTER TABLE customers ADD COLUMN notes TEXT NOT NULL DEFAULT '';
+        `);
+      }
       this.#db.exec(`PRAGMA user_version = ${VERSION}`);
     });
   }
@@ -220,7 +232,13 @@ export class Accounts {
   }
 
   customers(): CustomerRow[] {
-    return this.#db.prepare('SELECT id, name, status FROM customers ORDER BY name COLLATE NOCASE').all() as unknown as CustomerRow[];
+    return this.#db.prepare('SELECT id, name, status, plan, max_screens AS maxScreens, max_bytes AS maxBytes, renews_on AS renewsOn, notes FROM customers ORDER BY name COLLATE NOCASE').all() as unknown as CustomerRow[];
+  }
+
+  customer(id: string): CustomerRow {
+    const customer = this.customers().find((row) => row.id === id);
+    if (!customer) throw new InputError('There is no such customer.', 404);
+    return customer;
   }
 
   /** Who did what to whom, newest first. Of everyone, or of one customer. */
@@ -275,10 +293,9 @@ export class Accounts {
   }
 
   /** Pausing a customer signs everyone there out. Their files and screens stay as they are. */
-  changeCustomer(id: string, { name, status }: { name?: string; status?: CustomerStatus }, actor: string): void {
+  changeCustomer(id: string, { name, status, notes, ...plan }: Partial<Omit<CustomerRow, 'id'>>, actor: string): void {
     this.#transaction(() => {
-      const before = this.customers().find((customer) => customer.id === id);
-      if (!before) throw new InputError('There is no such customer.', 404);
+      const before = this.customer(id);
       if (name !== undefined && name !== before.name) {
         this.#db.prepare('UPDATE customers SET name = ? WHERE id = ?').run(name, id);
         this.#record(actor, `renamed customer to ${name}`, before.name, id);
@@ -287,6 +304,15 @@ export class Accounts {
         this.#db.prepare('UPDATE customers SET status = ? WHERE id = ?').run(status, id);
         if (status !== 'active') this.#db.prepare('DELETE FROM sessions WHERE user IN (SELECT id FROM users WHERE customer = ?)').run(id);
         this.#record(actor, { active: 'reinstated customer', suspended: 'suspended customer', cancelled: 'cancelled customer' }[status], name ?? before.name, id);
+      }
+      const after: CustomerPlan = { plan: before.plan, maxScreens: before.maxScreens, maxBytes: before.maxBytes, renewsOn: before.renewsOn, ...plan };
+      if (describePlan(after) !== describePlan(before)) {
+        this.#db.prepare('UPDATE customers SET plan = ?, max_screens = ?, max_bytes = ?, renews_on = ? WHERE id = ?').run(after.plan, after.maxScreens, after.maxBytes, after.renewsOn, id);
+        this.#record(actor, `changed plan to ${describePlan(after)}`, name ?? before.name, id);
+      }
+      if (notes !== undefined && notes !== before.notes) {
+        this.#db.prepare('UPDATE customers SET notes = ? WHERE id = ?').run(notes, id);
+        this.#record(actor, 'changed notes', name ?? before.name, id);
       }
     });
   }
@@ -411,13 +437,22 @@ export class Accounts {
   #checkRoom(customerId: string): void {
     if (!this.isActive(customerId)) throw new InputError(PAUSED, 403);
     if (this.devices(customerId).length >= MAX_DEVICES) throw new InputError(`You can have up to ${MAX_DEVICES} screens.`);
+    const { maxScreens } = this.customer(customerId);
+    if (maxScreens !== null && this.screenCount(customerId) >= maxScreens) throw new InputError(`Your plan has room for ${maxScreens} ${maxScreens === 1 ? 'screen' : 'screens'}. Remove one first, or ask for a larger plan.`);
+  }
+
+  /** Prepared screens count too, until their setup key runs out. */
+  screenCount(customerId: string): number {
+    return this.devices(customerId).filter(({ setupUntil }) => setupUntil === null || setupUntil > Date.now()).length;
   }
 
   /** Adds a screen before it exists. Returns the key that links it, which is shown once and works once. */
   prepareDevice(customerId: string, name: string): string {
-    this.#checkRoom(customerId);
     const setupKey = randomBytes(24).toString('base64url');
-    this.#db.prepare('INSERT INTO devices (id, customer, name, setup, setup_until) VALUES (?, ?, ?, ?, ?)').run(randomUUID(), customerId, name, hashToken(setupKey), Date.now() + SETUP_MS);
+    this.#transaction(() => {
+      this.#checkRoom(customerId);
+      this.#db.prepare('INSERT INTO devices (id, customer, name, setup, setup_until) VALUES (?, ?, ?, ?, ?)').run(randomUUID(), customerId, name, hashToken(setupKey), Date.now() + SETUP_MS);
+    });
     return setupKey;
   }
 
@@ -430,8 +465,10 @@ export class Accounts {
   }
 
   addDevice(customerId: string, name: string, tokenHash: string): void {
-    this.#checkRoom(customerId);
-    this.#db.prepare('INSERT INTO devices (id, customer, name, token) VALUES (?, ?, ?, ?)').run(randomUUID(), customerId, name, tokenHash);
+    this.#transaction(() => {
+      this.#checkRoom(customerId);
+      this.#db.prepare('INSERT INTO devices (id, customer, name, token) VALUES (?, ?, ?, ?)').run(randomUUID(), customerId, name, tokenHash);
+    });
   }
 
   /** Its key stops working at once. */

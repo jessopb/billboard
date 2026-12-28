@@ -3,6 +3,7 @@ import { KeyRound, LogOut, Plus } from 'lucide-react';
 import type { Customer, CustomerStatus, NewLogin } from '@billboard/schema';
 import { addCustomer, loadCustomers, signOut } from './api.ts';
 import { CustomerPanel, Handoff } from './CustomerPanel.tsx';
+import { inMB, renewalOf } from './format.ts';
 import { dateFormat } from './screenStatus.ts';
 
 export const STATUS: Record<CustomerStatus, { text: string; tone: string }> = {
@@ -10,15 +11,15 @@ export const STATUS: Record<CustomerStatus, { text: string; tone: string }> = {
   suspended: { text: 'Suspended', tone: 'unsaved' },
   cancelled: { text: 'Cancelled', tone: 'failed' },
 };
-const MB = 1024 * 1024;
-export const inMB = (bytes: number) => (bytes < MB / 10 ? 'Under 0.1 MB' : `${(bytes / MB).toLocaleString(undefined, { maximumFractionDigits: bytes < 10 * MB ? 1 : 0 })} MB`);
+/** What is used, and how much there may be. */
+export const usedOf = (used: string, most: string | null) => (most === null ? used : `${used} of ${most}`);
 
 /** What an administrator sees instead of Studio: every customer, but none of their slides. */
 export function Admin({ username, onPassword }: { username: string; onPassword(): void }) {
   const [customers, setCustomers] = useState<Customer[] | null>(null);
   const [problem, setProblem] = useState('');
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<CustomerStatus | ''>('');
+  const [status, setStatus] = useState<CustomerStatus | 'due' | ''>('');
   const [openId, setOpenId] = useState('');
   const [adding, setAdding] = useState(false);
 
@@ -32,7 +33,7 @@ export function Admin({ username, onPassword }: { username: string; onPassword()
     return () => clearInterval(timer);
   }, []);
 
-  const shown = customers?.filter((customer) => (!status || customer.status === status) && customer.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const shown = customers?.filter((customer) => (!status || (status === 'due' ? customer.status !== 'cancelled' && renewalOf(customer.renewsOn).due : customer.status === status)) && customer.name.toLowerCase().includes(search.trim().toLowerCase()));
   return (
     <div className="admin">
       <header>
@@ -42,9 +43,10 @@ export function Admin({ username, onPassword }: { username: string; onPassword()
       </header>
       <div className="filters">
         <input type="search" aria-label="Search customers" placeholder="Search" value={search} onChange={(event) => setSearch(event.target.value)} />
-        <select aria-label="Status" value={status} onChange={(event) => setStatus(event.target.value as CustomerStatus | '')}>
+        <select aria-label="Status" value={status} onChange={(event) => setStatus(event.target.value as typeof status)}>
           <option value="">Every status</option>
           {Object.entries(STATUS).map(([value, { text }]) => <option key={value} value={value}>{text}</option>)}
+          <option value="due">Renewal due</option>
         </select>
         <button className="primary" onClick={() => setAdding(true)}><Plus />Add customer</button>
       </div>
@@ -54,14 +56,16 @@ export function Admin({ username, onPassword }: { username: string; onPassword()
       {shown && shown.length > 0 && (
         <div className="table">
           <table>
-            <thead><tr><th>Name</th><th>Status</th><th>Screens online</th><th>Storage</th><th>Last sign-in</th></tr></thead>
+            <thead><tr><th>Name</th><th>Status</th><th>Plan</th><th>Renews</th><th>Screens</th><th>Storage</th><th>Last sign-in</th></tr></thead>
             <tbody>
               {shown.map((customer) => (
                 <tr key={customer.id}>
                   <td><button className="quiet" onClick={() => setOpenId(customer.id)}>{customer.name}</button></td>
                   <td><span className={`status ${STATUS[customer.status].tone}`}>{STATUS[customer.status].text}</span></td>
-                  <td>{customer.screens ? `${customer.online} of ${customer.screens}` : 'None'}</td>
-                  <td>{inMB(customer.bytes)}</td>
+                  <td>{customer.plan}</td>
+                  <td><Renewal customer={customer} /></td>
+                  <td>{usedOf(String(customer.screens), customer.maxScreens === null ? null : String(customer.maxScreens))}{customer.screens > 0 && `, ${customer.online} online`}</td>
+                  <td>{usedOf(inMB(customer.bytes), customer.maxBytes === null ? null : inMB(customer.maxBytes))}</td>
                   <td>{customer.lastSignInAt ? dateFormat.format(new Date(customer.lastSignInAt)) : 'Not yet'}</td>
                 </tr>
               ))}
@@ -73,6 +77,11 @@ export function Admin({ username, onPassword }: { username: string; onPassword()
       {openId && <CustomerPanel key={openId} id={openId} onClose={() => setOpenId('')} onChanged={refresh} />}
     </div>
   );
+}
+
+function Renewal({ customer: { renewsOn, status } }: { customer: Customer }) {
+  const { text, tone } = renewalOf(renewsOn);
+  return <span className={`status ${status === 'cancelled' ? '' : tone}`}>{renewsOn ? text : ''}</span>;
 }
 
 function AddCustomer({ onClose, onAdded }: { onClose(): void; onAdded(): void }) {
