@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, open, rename, rm, statfs } from 'node:fs/promises';
+import { mkdir, open, readdir, rename, rm, stat, statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -40,6 +40,15 @@ export async function checkSpace(folder: string, bytes: number): Promise<void> {
   if (bavail * bsize >= bytes) return;
   console.warn(`Refused to store files: only ${Math.round((bavail * bsize) / MB)} MB is free on the server.`);
   throw new InputError('The server is almost out of space, so this was not stored. Tell the person who runs it.', 507);
+}
+
+/** What everything in a folder takes up. Files may come and go meanwhile. */
+export async function folderBytes(folder: string): Promise<number> {
+  let bytes = 0;
+  for (const entry of await readdir(folder, { recursive: true, withFileTypes: true }).catch(() => [])) {
+    if (entry.isFile()) bytes += await stat(path.join(entry.parentPath, entry.name)).then(({ size }) => size, () => 0);
+  }
+  return bytes;
 }
 
 const locks = new Map<string, Promise<unknown>>();

@@ -1,7 +1,8 @@
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { checkInReplySchema, checkInSchema, type Device, type Screens, type Session } from '@billboard/schema';
-import { Accounts, PairingCodes, RateLimit, TryLimit, viewKey, visitorOf } from './accounts.ts';
+import { Accounts, PairingCodes, RateLimit, TryLimit, type User, viewKey, visitorOf } from './accounts.ts';
+import { addAdminRoutes } from './adminRoutes.ts';
 import { addFileRoutes, addPresentationRoutes, buildBase, prepareDataDir, sendStored, type WebOptions } from './app.ts';
 import { exportBundle } from './bundle.ts';
 import { InputError } from './errors.ts';
@@ -13,6 +14,7 @@ const ONLINE_MS = 45_000;
 const COOKIE = 'billboard_session';
 
 const loginSchema = z.object({ username: z.string().max(200), password: z.string().max(200) });
+const changePasswordSchema = z.object({ current: z.string().max(200), next: z.string().max(200) });
 const prepareDeviceSchema = z.object({ name: z.string().trim().min(1).max(60) });
 const addDeviceSchema = z.object({ code: z.string().max(20), name: z.string().trim().min(1).max(60) });
 
@@ -70,7 +72,7 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
   const filesBase = (request: FastifyRequest) => `/view/${viewKey(sessionToken(request))}/`;
   app.get('/api/session', async (request): Promise<Session> => {
     const user = accounts.session(sessionToken(request));
-    return { mode: 'central', username: user?.username ?? null, admin: user?.admin ?? false, filesBase: user?.customerId ? filesBase(request) : null };
+    return { mode: 'central', username: user?.username ?? null, admin: user?.admin ?? false, mustChange: user?.mustChange ?? false, filesBase: user?.customerId ? filesBase(request) : null };
   });
 
   // Slides are locked down, so browsers don't send the login cookie for their pictures and fonts.
@@ -105,33 +107,59 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
     return reply.header('set-cookie', cookie(request, '', 0)).send({ ok: true });
   });
 
+  app.post('/api/password', { bodyLimit: 10_000 }, async (request) => {
+    const { current, next } = changePasswordSchema.parse(request.body);
+    const user = accounts.session(sessionToken(request));
+    if (!user) throw new InputError('Sign in first.', 401);
+    const key = `password ${user.id}`;
+    perName.check(key);
+    perName.failed(key);
+    if (!(await accounts.changeOwnPassword(sessionToken(request), current, next))) throw new InputError('The current password is not right.');
+    perName.succeeded(key);
+    return { ok: true };
+  });
+
+  /** Whoever is using this, once they have a password of their own. */
+  const signedIn = (request: FastifyRequest): User => {
+    const user = accounts.session(sessionToken(request));
+    if (!user) throw new InputError('Sign in first.', 401);
+    if (user.mustChange) throw new InputError('Choose a new password first.', 403);
+    return user;
+  };
+
+  /** A customer's screens, and how they are doing. */
+  const screensOf = async (customerId: string): Promise<Device[]> => {
+    const active = (await readActive(accounts.dataDirOf(customerId)))?.revisionId ?? null;
+    return accounts.devices(customerId).map(({ id, name, lastSeenAt, setupUntil, revisionId, playing, error }) => ({
+      id,
+      name,
+      online: lastSeenAt !== null && Date.now() - lastSeenAt < ONLINE_MS,
+      lastSeenAt: lastSeenAt === null ? null : new Date(lastSeenAt).toISOString(),
+      setupUntil: setupUntil === null ? null : new Date(setupUntil).toISOString(),
+      current: active === null || revisionId === active,
+      playing: active === null || playing === active ? 'current' : playing ? 'other' : 'nothing',
+      error,
+    }));
+  };
+
+  const prepare = (folder: string) => prepareDataDir(folder, sampleDir);
+  await app.register(async (scope) => addAdminRoutes(scope, { accounts, signedIn, screensOf, prepare }), { prefix: '/api/admin' });
+
   // Everything in here needs a customer's login, and only ever sees that customer's folder.
   await app.register(async (scope) => {
     scope.addHook('onRequest', async (request) => {
-      const user = accounts.session(sessionToken(request));
-      if (!user) throw new InputError('Sign in first.', 401);
+      const user = signedIn(request);
       if (!user.customerId) throw new InputError('This login manages the service. It has no slides or screens.', 403);
       request.customerId = user.customerId;
       request.dataDir = accounts.dataDirOf(user.customerId);
       if (request.method === 'POST' && STORES_FILES.has(request.routeOptions.url ?? '')) await checkSpace(dataDir, reserveBytes + (Number(request.headers['content-length']) || 0));
     });
+    // Receiving something can take a while, and the customer may have been paused meanwhile.
+    scope.addHook('preHandler', async (request) => void signedIn(request));
     addPresentationRoutes(scope, fontsDir);
     scope.get('/api/active', async (request) => ({ manifest: await readActive(request.dataDir), filesBase: filesBase(request) }));
 
-    scope.get('/api/devices', async (request): Promise<Screens> => {
-      const active = (await readActive(request.dataDir))?.revisionId ?? null;
-      const screens = accounts.devices(request.customerId).map(({ id, name, lastSeenAt, setupUntil, revisionId, playing, error }): Device => ({
-        id,
-        name,
-        online: lastSeenAt !== null && Date.now() - lastSeenAt < ONLINE_MS,
-        lastSeenAt: lastSeenAt === null ? null : new Date(lastSeenAt).toISOString(),
-        setupUntil: setupUntil === null ? null : new Date(setupUntil).toISOString(),
-        current: active === null || revisionId === active,
-        playing: active === null || playing === active ? 'current' : playing ? 'other' : 'nothing',
-        error,
-      }));
-      return { screens, codes: pairingCodes };
-    });
+    scope.get('/api/devices', async (request): Promise<Screens> => ({ screens: await screensOf(request.customerId), codes: pairingCodes }));
     scope.post('/api/devices/prepare', async (request) => ({ setupKey: accounts.prepareDevice(request.customerId, prepareDeviceSchema.parse(request.body).name) }));
     scope.post('/api/devices', async (request) => {
       const { code, name } = addDeviceSchema.parse(request.body);
@@ -163,12 +191,15 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
       if (!device) return { paired: false, code: pairingCodes ? codes.codeFor(token, visitor) : null };
     }
     accounts.checkedIn(device.id, revisionId, playing, error);
+    // Nothing new while the customer is paused: the screen keeps playing what it has.
+    if (!accounts.isActive(device.customerId)) return { paired: true, revisionId: null };
     return { paired: true, revisionId: (await readActive(accounts.dataDirOf(device.customerId)))?.revisionId ?? null };
   });
 
   app.get('/api/device/revisions/:id', async (request, reply) => {
     const device = accounts.deviceByToken(deviceToken(request));
     if (!device) throw new InputError('This screen has not been added.', 401);
+    if (!accounts.isActive(device.customerId)) throw new InputError('This customer is not active.', 403);
     const folder = accounts.dataDirOf(device.customerId);
     const manifest = await readActive(folder);
     if (manifest?.revisionId !== (request.params as { id: string }).id) throw new InputError('That version is no longer published.', 404);
@@ -177,6 +208,6 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
 
   return Object.assign(app, {
     accounts,
-    createCustomer: (username: string, password: string) => accounts.createCustomer(username, password, (folder) => prepareDataDir(folder, sampleDir)),
+    createCustomer: (username: string, password: string) => accounts.createCustomer(username, password, prepare),
   });
 }

@@ -71,7 +71,20 @@ docker compose exec billboard node /app/central.js log                 # the las
 
 Administrators can't open a customer's slides through the website. Whoever can use the server itself, or its backups, still can.
 
-An administrator is always a separate login; a customer can't become one. For now the website shows administrators only a short page: managing customers there comes next.
+An administrator is always a separate login; a customer can't become one.
+
+### The Customers page
+
+Administrators see this page when they sign in. It lists every customer with their status, screens, storage and last sign-in. Choose a name for the details.
+
+- **Add customer** makes up a password and shows it once, for you to pass on. The customer chooses their own when they first sign in. **Reset password** does the same.
+- **Suspend**, for example when someone hasn't paid, signs them out at once. They can't sign in, publish or add screens. **Their screens keep playing what they have**, and still report how they are doing.
+- **Cancel service** does the same, and shows that you don't expect them back. Nothing is deleted.
+- **Reinstate** undoes either. Screens catch up by themselves, without being added again.
+
+While a customer is suspended, a screen whose copy gets damaged can't download a new one. Everyone can change their own password: customers under **File**, administrators at the top of the page. That signs them out everywhere else.
+
+Storage counts everything the customer has stored, including earlier published versions, and can be a minute behind. Every change is recorded with who made it; the details show it per customer.
 
 ## Add a screen
 
@@ -126,16 +139,16 @@ In `deploy/server`:
 git pull && docker compose up -d --build
 ```
 
-**The update that adds administrators changes the database.** [Back up](#back-up-and-restore) first. Logins, sessions, screens and files are kept. Everyone becomes a customer, so add an administrator afterwards with a name that isn't in use yet: `add-admin NAME`.
+**The updates that add administrators and the Customers page change the database.** [Back up](#back-up-and-restore) first. Logins, sessions, screens and files are kept. If you have no administrator yet, everyone becomes a customer, so add one afterwards with a name that isn't in use yet: `add-admin NAME`.
 
-To go back to the version before it, restore the backup and then start the older version. If you have no backup, the service left a copy of only the database, `central-before-v3.db`, next to `central.db` in the data volume. Logins and screens added since are lost when you put it back:
+To go back to the version before it, restore the backup and then start the older version. If you have no backup, the service left a copy of only the database, made just before it changed it, next to `central.db` in the data volume: `central-before-v4.db` for the Customers page, `central-before-v3.db` for administrators. Use the one from the update you want to undo:
 
 ```bash
 docker compose stop
-docker run --rm -v billboard-central_data:/data node:24-slim sh -c 'cd /data && test -f central-before-v3.db && rm -f central.db-wal central.db-shm && cp -p central-before-v3.db central.db'
+docker run --rm -v billboard-central_data:/data node:24-slim sh -c 'cd /data && test -f central-before-v4.db && rm -f central.db-wal central.db-shm && cp -p central-before-v4.db central.db'
 ```
 
-Under d.rymcg.tech, use `make stop` and the volume `billboard_data`. Then start the older version. Never start the older version on the changed database: nobody could sign in. Delete the copy once you are happy, as it holds password hashes.
+Under d.rymcg.tech, use `make stop` and the volume `billboard_data`. Then start the older version. Logins, screens and changes to customers since then are lost. Never start the older version on the changed database: nobody could sign in. Delete the copy once you are happy, as it holds password hashes.
 
 If you installed from `deploy/central`, that folder is now `deploy/server`. Git doesn't move your settings, so run `mv -n deploy/central/.env deploy/server/` from the root of the repository after pulling, then continue in the new folder. The data stays where it is.
 

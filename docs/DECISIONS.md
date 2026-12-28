@@ -52,6 +52,9 @@ Status: **proposed** (not yet used in code), **accepted**, or **superseded**.
 | 44 | Nobody becomes an administrator by upgrading, and customers can't be promoted. A new administrator is added by command | A customer who happens to be called admin must never gain rights. Two separate logins are simpler to reason about than one with two roles | accepted |
 | 45 | An existing account's ID becomes its customer's ID, and the database is copied before its tables change | No files move, and the previous version can be put back | accepted |
 | 46 | The server refuses new files when less than 2 GB is free | One customer could otherwise stop the service for all, until there are limits for each | accepted |
+| 47 | Suspended and cancelled customers can't sign in, publish, or add screens. Their screens are told there is nothing new | The screens keep playing, need no update for this, and catch up when the customer is reinstated. While paused, a damaged copy can't be repaired | accepted |
+| 48 | An administrator never chooses a customer's password: the server makes one up, shows it once, and it only works for choosing another | Nobody but the customer knows the password in use | accepted |
+| 49 | Suspending stops new requests at once, but a video or import already being received may still be stored | It changes nothing on a screen, and stopping it halfway adds complexity for no gain | accepted |
 
 ### Consequences to watch
 

@@ -84,7 +84,7 @@ Guide in `docs/CENTRAL.md`. Tested on one computer; not yet deployed anywhere.
 Customers pay by invoice, outside Billboard. No public sign-up or card payments yet.
 
 - [x] **8.1 Administrators and customers.** Installing creates an administrator, who has no slides and can't open a customer's. Existing accounts become customers and keep everything. New files are refused when the disk is almost full.
-- [ ] **8.2 Customers page.** Add, suspend, reinstate and cancel customers, reset passwords, and see their screens and use. Suspended screens keep playing. People change their own password.
+- [x] **8.2 Customers page.** Add, suspend, reinstate and cancel customers, reset passwords, and see their screens and storage. Suspended screens keep playing. People change their own password.
 - [ ] **8.3 Plans and limits.** Screens and storage per customer, renewal dates. The owner decides the numbers first.
 - [ ] **8.4 Permanent deletion.** After agreeing how long to keep data.
 

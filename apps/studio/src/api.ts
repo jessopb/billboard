@@ -1,4 +1,4 @@
-import { projectSchema, screensSchema, sessionSchema, setupKeySchema, templateSchema, versionSchema, type Project, type Session, type SlideContent, type Template } from '@billboard/schema';
+import { customerDetailsSchema, customerSchema, newLoginSchema, projectSchema, screensSchema, sessionSchema, setupKeySchema, templateSchema, versionSchema, type CustomerStatus, type Project, type Session, type SlideContent, type Template } from '@billboard/schema';
 
 async function send(url: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(url, init);
@@ -26,6 +26,15 @@ export async function loadSession(): Promise<Session> {
 }
 export const signIn = (username: string, password: string) => request('/api/login', json('POST', { username, password }));
 export const signOut = () => request('/api/logout', { method: 'POST' });
+
+export const changePassword = (current: string, next: string) => request('/api/password', json('POST', { current, next }));
+
+export const loadCustomers = async () => customerSchema.array().parse(await request('/api/admin/customers'));
+export const loadCustomer = async (id: string) => customerDetailsSchema.parse(await request(`/api/admin/customers/${id}`));
+/** Both return a password that is shown once, and has to be changed at the next sign-in. */
+export const addCustomer = async (name: string, username: string) => newLoginSchema.parse(await request('/api/admin/customers', json('POST', { name, username })));
+export const resetPassword = async (id: string, username: string) => newLoginSchema.parse(await request(`/api/admin/customers/${id}/password`, json('POST', { username })));
+export const changeCustomer = (id: string, changes: { name?: string; status?: CustomerStatus }) => request(`/api/admin/customers/${id}`, json('PUT', changes));
 
 export const loadScreens = async () => screensSchema.parse(await request('/api/devices'));
 /** Returns the one-time key that links the kiosk to this account. */

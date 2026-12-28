@@ -83,15 +83,78 @@ test('sign in, add a kiosk, publish to it, and survive being signed out', async 
   await expect(again).toContainText('Sign in to edit');
 });
 
-test('an administrator gets the administration page instead of Studio, and can sign out', async ({ page }) => {
+async function signIn(page: Page, username: string, password: string) {
   await page.goto(CENTRAL);
-  await page.getByLabel('Username').fill('boss');
-  await page.getByLabel('Password').fill('boss password');
+  await page.getByLabel('Username').fill(username);
+  await page.getByLabel('Password').fill(password);
   await button(page, 'Sign in').click();
-  await expect(page.getByRole('heading', { name: 'Service administration' })).toBeVisible();
+}
+
+test('an administrator adds a customer, suspends and reinstates them, and resets their password', async ({ page, browser }) => {
+  test.setTimeout(60_000);
+  page.on('dialog', (dialog) => dialog.accept(dialog.type() === 'prompt' ? "Carl's Café" : undefined));
+  await signIn(page, 'boss', 'boss password');
+  await expect(page.getByRole('heading', { name: 'Customers' })).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(button(page, 'Publish')).toHaveCount(0);
-  await page.screenshot({ path: 'test-results/admin.png' });
-  await button(page, 'Sign out').click();
+
+  await button(page, 'Add customer').click();
+  const adding = page.getByRole('dialog', { name: 'Add customer' });
+  await adding.getByLabel('Name of the business').fill('Carl');
+  await adding.getByLabel('Username').fill('demo');
+  await button(page, 'Add customer').last().click();
+  await expect(adding.getByRole('alert')).toHaveText('"demo" already exists.');
+  await adding.getByLabel('Username').fill('carl');
+  await button(page, 'Add customer').last().click();
+  const passwordIn = async (within: ReturnType<Page['getByRole']>) => /Password: (\S+)/.exec((await within.getByRole('group', { name: 'Login for carl' }).textContent())!)![1]!;
+  const password = await passwordIn(adding);
+  await button(page, 'Done').click();
+
+  // The customer chooses a password, and then gets Studio.
+  const carl = await (await browser.newContext()).newPage();
+  await signIn(carl, 'carl', password);
+  const choose = carl.getByRole('dialog', { name: 'Change password' });
+  await carl.keyboard.press('Escape');
+  await expect(choose).toBeVisible();
+  await choose.getByLabel('Current password').fill(password);
+  await choose.getByLabel('New password, at least').fill('my own password');
+  await choose.getByLabel('New password again').fill('something else');
+  await button(carl, 'Change password').click();
+  await expect(choose.getByRole('alert')).toHaveText('The two new passwords are different.');
+  await choose.getByLabel('New password again').fill('my own password');
+  await button(carl, 'Change password').click();
+  await expect(choose).toHaveCount(0);
+  await expect(button(carl, 'Publish')).toBeEnabled();
+
+  await page.getByRole('searchbox', { name: 'Search customers' }).fill('car');
+  await expect(page.getByRole('row')).toHaveCount(2);
+  await button(page, 'Carl').click();
+  const panel = page.getByRole('dialog', { name: 'Customer' });
+  await button(page, 'Rename…').click();
+  await expect(panel.getByRole('heading', { name: "Carl's Café" })).toBeVisible();
+  await button(page, 'Suspend').click();
+  await expect(panel).toContainText('Suspended');
+  await page.screenshot({ path: 'test-results/customer.png' });
+  await button(carl, 'Save').click();
+  const again = carl.getByRole('dialog', { name: 'Sign in' });
+  await again.getByLabel('Username').fill('carl');
+  await again.getByLabel('Password').fill('my own password');
+  await button(carl, 'Sign in').click();
+  await expect(again.getByRole('alert')).toContainText('not active');
+
+  await button(page, 'Reinstate').click();
+  await expect(panel).toContainText('Active');
+  await button(carl, 'Sign in').click();
+  await expect(again).toHaveCount(0);
+  await button(page, 'Reset password').click();
+  await expect(panel).toContainText('Still has to choose a password');
+  expect(await passwordIn(panel)).not.toBe(password);
+  await button(page, 'Close').click();
+  await page.getByRole('searchbox', { name: 'Search customers' }).fill('');
+  await expect(page.getByRole('row')).toHaveCount(3);
+  await page.screenshot({ path: 'test-results/customers.png' });
+  await page.getByLabel('Status').selectOption('cancelled');
+  await expect(page.getByText('No customer matches.')).toBeVisible();
+  await button(page, 'Sign out boss').click();
   await expect(page.getByRole('dialog', { name: 'Sign in' })).toBeVisible();
 });

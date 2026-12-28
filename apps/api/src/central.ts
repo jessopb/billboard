@@ -56,7 +56,13 @@ async function manage(command: string, username: string | undefined): Promise<vo
   if (command === 'bootstrap') await waitForService();
   const accounts = new Accounts(dataDir!);
   try {
-    if (command === 'accounts') for (const { username: name, admin } of accounts.list()) console.log(admin ? `${name} (administrator)` : name);
+    if (command === 'accounts') {
+      const paused = new Map(accounts.customers().filter(({ status }) => status !== 'active').map(({ id, status }) => [id, status]));
+      for (const { username: name, admin, customerId } of accounts.list()) {
+        const note = admin ? 'administrator' : paused.get(customerId!);
+        console.log(note ? `${name} (${note})` : name);
+      }
+    }
     else if (command === 'add' && username) {
       const user = await accounts.createCustomer(username, await askPassword(), (folder) => prepareDataDir(folder, sampleDir));
       console.log(`Added ${user.username}.`);

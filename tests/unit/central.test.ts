@@ -466,7 +466,7 @@ test('upgrading keeps every login, session, screen and file, makes nobody an adm
   const files = async () => (await readdir(path.join(old, 'accounts'), { recursive: true })).sort();
   const before = await files();
   // Left by an earlier upgrade that was undone.
-  await writeFile(path.join(old, 'central-before-v3.db'), 'out of date');
+  await writeFile(path.join(old, 'central-before-v4.db'), 'out of date');
 
   for (let i = 0; i < 2; i++) {
     const upgraded = await buildCentralApp({ ...shared, dataDir: old });
@@ -483,7 +483,7 @@ test('upgrading keeps every login, session, screen and file, makes nobody an adm
   expect(await files()).toEqual(before);
 
   // The copy made beforehand is what the previous version needs to start again.
-  const copy = path.join(old, 'central-before-v3.db');
+  const copy = path.join(old, 'central-before-v4.db');
   expect((await stat(copy)).mode & 0o777).toBe(0o600);
   const saved = new DatabaseSync(copy);
   expect(saved.prepare('SELECT username FROM accounts ORDER BY username').all().map((row) => row.username)).toEqual(['admin', 'ann', 'bob']);
@@ -505,7 +505,7 @@ test('an administrator has no slides or screens, and reaches nobody else\'s', as
   const revision = await (await as('ann')).publish('private');
   await central.accounts.createAdmin('Boss', PASSWORD);
   const boss = await as('boss');
-  expect((await boss.call('GET', '/api/session')).json()).toEqual({ mode: 'central', username: 'boss', admin: true, filesBase: null });
+  expect((await boss.call('GET', '/api/session')).json()).toEqual({ mode: 'central', username: 'boss', admin: true, mustChange: false, filesBase: null });
   expect((await (await as('ann')).call('GET', '/api/session')).json()).toMatchObject({ username: 'ann', admin: false });
   for (const [method, url] of [
     ['GET', '/api/project'], ['PUT', '/api/project'], ['POST', '/api/publish'], ['GET', '/api/export'], ['GET', '/api/revisions'], ['GET', '/api/active'], ['PUT', '/api/active'],
