@@ -82,6 +82,8 @@ export const sessionSchema = z.discriminatedUnion('mode', [
     username: z.string().nullable(),
     /** Manages the service, and has no slides or screens. */
     admin: z.boolean(),
+    /** Has to choose a password before anything else works. */
+    mustChange: z.boolean(),
     /** Where slides load their files from, as browsers don't send the login along from inside a slide. */
     filesBase: z.string().regex(/^\/view\/[\w-]+\/$/).nullable(),
   }),
@@ -104,6 +106,26 @@ export const deviceSchema = z.object({
 
 /** `codes` tells whether screens can also be added with a code. */
 export const screensSchema = z.object({ screens: z.array(deviceSchema), codes: z.boolean() });
+/** Suspended and cancelled customers can't sign in or publish. Their screens keep playing what they have. */
+export const customerStatusSchema = z.enum(['active', 'suspended', 'cancelled']);
+/** A customer, as an administrator sees it: never what is on their slides. */
+export const customerSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  status: customerStatusSchema,
+  screens: z.number(),
+  online: z.number(),
+  bytes: z.number(),
+  lastSignInAt: z.iso.datetime().nullable(),
+});
+export const customerDetailsSchema = customerSchema.extend({
+  devices: z.array(deviceSchema),
+  users: z.array(z.object({ username: z.string(), lastSignInAt: z.iso.datetime().nullable(), mustChange: z.boolean() })),
+  log: z.array(z.object({ at: z.iso.datetime(), actor: z.string(), action: z.string(), username: z.string() })),
+});
+/** A password made up by the server, shown to the administrator once. */
+export const newLoginSchema = z.object({ username: z.string(), password: z.string() });
+
 export const setupKeySchema = z.object({ setupKey: z.string() });
 
 /** What the Player on a screen tells its local service: what it is showing, and what it could not show. */
@@ -122,6 +144,10 @@ export const checkInReplySchema = z.discriminatedUnion('paired', [
   z.object({ paired: z.literal(true), revisionId: z.uuid().nullable() }),
 ]);
 
+export type CustomerStatus = z.infer<typeof customerStatusSchema>;
+export type Customer = z.infer<typeof customerSchema>;
+export type CustomerDetails = z.infer<typeof customerDetailsSchema>;
+export type NewLogin = z.infer<typeof newLoginSchema>;
 export type Session = z.infer<typeof sessionSchema>;
 export type Playback = z.infer<typeof playbackSchema>;
 export type Screens = z.infer<typeof screensSchema>;

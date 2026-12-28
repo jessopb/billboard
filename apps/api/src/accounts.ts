@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import type { CustomerStatus, NewLogin } from '@billboard/schema';
 import { InputError } from './errors.ts';
 
 const MAX_DEVICES = 200;
@@ -12,16 +13,29 @@ const COST: ScryptOptions = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }
 export const MIN_PASSWORD = 10;
 
 /** Which tables the database has. Older ones are brought up to date when it is opened. */
-const VERSION = 3;
+const VERSION = 4;
 
 /** Someone who signs in: an administrator of the service, or a customer's own login. */
-export interface User { id: string; username: string; admin: boolean; customerId: string | null }
+export interface User {
+  id: string;
+  username: string;
+  admin: boolean;
+  customerId: string | null;
+  /** Got a password from an administrator, and has to choose their own before anything else. */
+  mustChange: boolean;
+  lastSignInAt: number | null;
+}
 /** Whoever the slides, files and screens belong to. The ID is also the name of its folder. */
-export interface Customer { id: string; name: string }
+export interface CustomerRow { id: string; name: string; status: CustomerStatus }
+/** `username` is the login it was about, or the customer's name. */
 export interface LogEntry { at: number; actor: string; action: string; username: string }
-type UserRow = Omit<User, 'admin'> & { admin: number };
-const USER = 'u.id, u.username, u.admin, u.customer AS customerId';
-const toUser = (row: UserRow): User => ({ ...row, admin: row.admin === 1 });
+type UserRow = Omit<User, 'admin' | 'mustChange'> & { admin: number; mustChange: number };
+const USER = 'u.id, u.username, u.admin, u.customer AS customerId, u.must_change AS mustChange, u.last_sign_in AS lastSignInAt';
+const toUser = (row: UserRow): User => ({ ...row, admin: row.admin === 1, mustChange: row.mustChange === 1 });
+const COMMAND_LINE = 'command line';
+const PAUSED = 'This account is not active. Contact the person who runs this service.';
+/** For SQL about a user `u`: administrators, and customers whose service is not paused. */
+const MAY_SIGN_IN = "(u.customer IS NULL OR EXISTS (SELECT 1 FROM customers c WHERE c.id = u.customer AND c.status = 'active'))";
 
 export interface DeviceRow {
   id: string;
@@ -145,6 +159,14 @@ export class Accounts {
           ALTER TABLE customer_devices RENAME TO devices;
         `);
       }
+      if (version < 4) {
+        this.#db.exec(`
+          ALTER TABLE customers ADD COLUMN status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended', 'cancelled'));
+          ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0;
+          ALTER TABLE users ADD COLUMN last_sign_in INTEGER;
+          ALTER TABLE log ADD COLUMN customer TEXT REFERENCES customers ON DELETE SET NULL;
+        `);
+      }
       this.#db.exec(`PRAGMA user_version = ${VERSION}`);
     });
   }
@@ -156,7 +178,7 @@ export class Accounts {
   /** Before changing the tables of a database in use, so the previous version can still be put back. */
   #keepCopy(): void {
     const version = this.#version();
-    if (version >= VERSION || !this.#db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'accounts'").get()) return;
+    if (version >= VERSION || !this.#db.prepare("SELECT 1 FROM sqlite_schema WHERE name IN ('accounts', 'users')").get()) return;
     const copy = path.join(this.#dataDir, `central-before-v${VERSION}.db`);
     const temporary = `${copy}.${randomUUID()}.tmp`;
     try {
@@ -197,17 +219,17 @@ export class Accounts {
     return (this.#db.prepare(`SELECT ${USER} FROM users u ORDER BY username`).all() as unknown as UserRow[]).map(toUser);
   }
 
-  customers(): Customer[] {
-    return this.#db.prepare('SELECT id, name FROM customers ORDER BY name').all() as unknown as Customer[];
+  customers(): CustomerRow[] {
+    return this.#db.prepare('SELECT id, name, status FROM customers ORDER BY name COLLATE NOCASE').all() as unknown as CustomerRow[];
   }
 
-  /** Who did what to whose login, newest first. */
-  log(): LogEntry[] {
-    return this.#db.prepare('SELECT at, actor, action, username FROM log ORDER BY rowid DESC LIMIT 100').all() as unknown as LogEntry[];
+  /** Who did what to whom, newest first. Of everyone, or of one customer. */
+  log(customerId: string | null = null): LogEntry[] {
+    return this.#db.prepare('SELECT at, actor, action, username FROM log WHERE ?1 IS NULL OR customer = ?1 ORDER BY rowid DESC LIMIT 100').all(customerId) as unknown as LogEntry[];
   }
 
-  #record(action: string, username: string): void {
-    this.#db.prepare('INSERT INTO log (at, actor, action, username) VALUES (?, ?, ?, ?)').run(Date.now(), 'command line', action, username);
+  #record(actor: string, action: string, username: string, customerId: string | null): void {
+    this.#db.prepare('INSERT INTO log (at, actor, action, username, customer) VALUES (?, ?, ?, ?, ?)').run(Date.now(), actor, action, username, customerId);
   }
 
   /** Checks the name and password, and hashes the password. */
@@ -217,32 +239,60 @@ export class Accounts {
     return { id: randomUUID(), username, hash: await hashPassword(password) };
   }
 
-  #insertUser({ id, username, hash }: { id: string; username: string; hash: string }, customerId: string | null): User {
+  #insertUser({ id, username, hash }: { id: string; username: string; hash: string }, customerId: string | null, actor = COMMAND_LINE, mustChange = false): User {
     if (this.#db.prepare('SELECT 1 FROM users WHERE username = ?').get(username)) throw new InputError(`"${username}" already exists.`);
     const admin = customerId === null;
-    this.#db.prepare('INSERT INTO users (id, username, password, admin, customer) VALUES (?, ?, ?, ?, ?)').run(id, username, hash, Number(admin), customerId);
-    this.#record(admin ? 'added administrator' : 'added customer', username);
-    return { id, username, admin, customerId };
+    this.#db.prepare('INSERT INTO users (id, username, password, admin, customer, must_change) VALUES (?, ?, ?, ?, ?, ?)').run(id, username, hash, Number(admin), customerId, Number(mustChange));
+    this.#record(actor, admin ? 'added administrator' : 'added customer', username, customerId);
+    return { id, username, admin, customerId, mustChange, lastSignInAt: null };
   }
 
   /**
    * Adds a customer with one login. `prepare` fills the folder first, so a customer never exists
    * without its files, and a failed try can be repeated.
    */
-  async createCustomer(name: string, password: string, prepare: (dataDir: string) => Promise<void>): Promise<User & { customerId: string }> {
+  async createCustomer(name: string, password: string, prepare: (dataDir: string) => Promise<void>, byAdmin?: { customerName: string; actor: string }): Promise<User & { customerId: string }> {
     const login = await this.#newLogin(name, password);
     const customerId = randomUUID();
     const folder = this.dataDirOf(customerId);
     try {
       await prepare(folder);
       return this.#transaction(() => {
-        this.#db.prepare('INSERT INTO customers (id, name) VALUES (?, ?)').run(customerId, login.username);
-        return { ...this.#insertUser(login, customerId), customerId };
+        this.#db.prepare('INSERT INTO customers (id, name) VALUES (?, ?)').run(customerId, byAdmin?.customerName ?? login.username);
+        return { ...this.#insertUser(login, customerId, byAdmin?.actor, Boolean(byAdmin)), customerId };
       });
     } catch (error) {
       await rm(folder, { recursive: true, force: true });
       throw error;
     }
+  }
+
+  /** Adds a customer with a password made up here, which only works for choosing another one. */
+  async addCustomer(customerName: string, username: string, prepare: (dataDir: string) => Promise<void>, actor: string): Promise<NewLogin> {
+    const password = temporaryPassword();
+    const user = await this.createCustomer(username, password, prepare, { customerName, actor });
+    return { username: user.username, password };
+  }
+
+  /** Pausing a customer signs everyone there out. Their files and screens stay as they are. */
+  changeCustomer(id: string, { name, status }: { name?: string; status?: CustomerStatus }, actor: string): void {
+    this.#transaction(() => {
+      const before = this.customers().find((customer) => customer.id === id);
+      if (!before) throw new InputError('There is no such customer.', 404);
+      if (name !== undefined && name !== before.name) {
+        this.#db.prepare('UPDATE customers SET name = ? WHERE id = ?').run(name, id);
+        this.#record(actor, `renamed customer to ${name}`, before.name, id);
+      }
+      if (status !== undefined && status !== before.status) {
+        this.#db.prepare('UPDATE customers SET status = ? WHERE id = ?').run(status, id);
+        if (status !== 'active') this.#db.prepare('DELETE FROM sessions WHERE user IN (SELECT id FROM users WHERE customer = ?)').run(id);
+        this.#record(actor, { active: 'reinstated customer', suspended: 'suspended customer', cancelled: 'cancelled customer' }[status], name ?? before.name, id);
+      }
+    });
+  }
+
+  isActive(customerId: string): boolean {
+    return Boolean(this.#db.prepare("SELECT 1 FROM customers WHERE id = ? AND status = 'active'").get(customerId));
   }
 
   /** Administrators manage the service. They have no slides or screens, and can't open anyone's. */
@@ -267,48 +317,79 @@ export class Accounts {
       if (!admins.some((user) => user.username === username)) throw new InputError(`There is no administrator called "${username}".`);
       if (admins.length === 1) throw new InputError(`"${username}" is the only administrator. Add another one first.`);
       this.#db.prepare('DELETE FROM users WHERE username = ?').run(username);
-      this.#record('removed administrator', username);
+      this.#record(COMMAND_LINE, 'removed administrator', username, null);
     });
   }
 
   /** Also signs that person out everywhere. */
-  async setPassword(name: string, password: string): Promise<void> {
+  async setPassword(name: string, password: string, actor = COMMAND_LINE, mustChange = false): Promise<void> {
     const username = name.trim().toLowerCase();
     const hash = await hashPassword(password);
     this.#transaction(() => {
-      const row = this.#db.prepare('UPDATE users SET password = ? WHERE username = ? RETURNING id').get(hash, username);
+      const row = this.#db.prepare('UPDATE users SET password = ?, must_change = ? WHERE username = ? RETURNING id, customer').get(hash, Number(mustChange), username);
       if (!row) throw new InputError(`There is no login called "${username}".`);
       this.#db.prepare('DELETE FROM sessions WHERE user = ?').run(row.id as string);
-      this.#record('changed password', username);
+      this.#record(actor, mustChange ? 'reset password' : 'changed password', username, row.customer as string | null);
     });
+  }
+
+  /** Returns a password made up here, which only works for choosing another one. */
+  async resetPassword(username: string, actor: string): Promise<NewLogin> {
+    const password = temporaryPassword();
+    await this.setPassword(username, password, actor, true);
+    return { username, password };
+  }
+
+  /** Someone changing their own password. Signs them out everywhere else. Returns false when `current` is wrong. */
+  async changeOwnPassword(token: string, current: string, next: string): Promise<boolean> {
+    const user = this.session(token);
+    const row = user && this.#db.prepare('SELECT password FROM users WHERE id = ?').get(user.id);
+    if (!row || !(await this.#matches(current, row.password as string))) return false;
+    if (current === next) throw new InputError('Choose a password that is different from the current one.');
+    const hash = await this.#passwords.run(() => hashPassword(next));
+    return this.#transaction(() => {
+      // Someone may have reset it, or signed this person out, while it was being checked.
+      const { changes } = this.#db.prepare('UPDATE users SET password = ?, must_change = 0 WHERE id = ? AND password = ? AND EXISTS (SELECT 1 FROM sessions WHERE token = ? AND user = users.id)').run(hash, user.id, row.password!, hashToken(token));
+      if (!changes) return false;
+      this.#db.prepare('DELETE FROM sessions WHERE user = ? AND token <> ?').run(user.id, hashToken(token));
+      this.#record(user.username, 'changed own password', user.username, user.customerId);
+      return true;
+    });
+  }
+
+  async #matches(password: string, stored: string): Promise<boolean> {
+    const [salt, key] = stored.split('.').map((part) => Buffer.from(part, 'base64'));
+    return timingSafeEqual(await this.#passwords.run(() => derive(password, salt!)), key!);
   }
 
   /** Returns a new session's token, or null when the name or password is wrong. */
   async signIn(username: string, password: string): Promise<{ user: User; token: string } | null> {
     const row = this.#db.prepare(`SELECT ${USER}, password FROM users u WHERE username = ?`).get(username.trim().toLowerCase()) as (UserRow & { password: string }) | undefined;
-    const [salt, key] = (row?.password ?? (await this.#decoy)).split('.').map((part) => Buffer.from(part, 'base64'));
-    if (!timingSafeEqual(await this.#passwords.run(() => derive(password, salt!)), key!) || !row) return null;
+    if (!(await this.#matches(password, row?.password ?? (await this.#decoy))) || !row) return null;
+    // Only said to someone who knows the password.
+    if (row.customerId && !this.isActive(row.customerId)) throw new InputError(PAUSED, 403);
     const token = randomBytes(32).toString('base64url');
     this.#db.prepare('DELETE FROM sessions WHERE expires < ?').run(Date.now());
-    // Checking takes a moment. If the password was changed meanwhile, the old one no longer counts.
+    // Checking takes a moment. If the password was changed meanwhile, or the customer paused, it no longer counts.
     const { changes } = this.#db
-      .prepare('INSERT INTO sessions (token, view, user, expires) SELECT ?, ?, id, ? FROM users WHERE id = ? AND password = ?')
+      .prepare('INSERT INTO sessions (token, view, user, expires) SELECT ?, ?, u.id, ? FROM users u WHERE u.id = ? AND u.password = ? AND ' + MAY_SIGN_IN)
       .run(hashToken(token), hashToken(viewKey(token)), Date.now() + SESSION_MS, row.id, row.password);
     if (!changes) return null;
+    this.#db.prepare('UPDATE users SET last_sign_in = ? WHERE id = ?').run(Date.now(), row.id);
     const { password: _, ...user } = row;
     return { user: toUser(user), token };
   }
 
   session(token: string): User | null {
     const row = this.#db
-      .prepare(`SELECT ${USER} FROM sessions s JOIN users u ON u.id = s.user WHERE s.token = ? AND s.expires > ?`)
+      .prepare(`SELECT ${USER} FROM sessions s JOIN users u ON u.id = s.user WHERE s.token = ? AND s.expires > ? AND ${MAY_SIGN_IN}`)
       .get(hashToken(token), Date.now()) as unknown as UserRow | undefined;
     return row ? toUser(row) : null;
   }
 
   /** The customer whose files a view key may read. The key ends with its session. */
   customerOfView(key: string): string | null {
-    const row = this.#db.prepare('SELECT u.customer FROM sessions s JOIN users u ON u.id = s.user WHERE s.view = ? AND s.expires > ?').get(hashToken(key), Date.now());
+    const row = this.#db.prepare(`SELECT u.customer FROM sessions s JOIN users u ON u.id = s.user WHERE s.view = ? AND s.expires > ? AND u.must_change = 0 AND ${MAY_SIGN_IN}`).get(hashToken(key), Date.now());
     return (row?.customer as string | null | undefined) ?? null;
   }
 
@@ -328,6 +409,7 @@ export class Accounts {
   }
 
   #checkRoom(customerId: string): void {
+    if (!this.isActive(customerId)) throw new InputError(PAUSED, 403);
     if (this.devices(customerId).length >= MAX_DEVICES) throw new InputError(`You can have up to ${MAX_DEVICES} screens.`);
   }
 
@@ -342,7 +424,7 @@ export class Accounts {
   /** Links a screen to the customer that prepared it. One statement, so a key can't be used twice. */
   useSetupKey(setupKey: string, token: string): { id: string; customerId: string } | null {
     const row = this.#db
-      .prepare('UPDATE devices SET token = ?, setup = NULL, setup_until = NULL WHERE setup = ? AND setup_until > ? RETURNING id, customer AS customerId')
+      .prepare("UPDATE devices SET token = ?, setup = NULL, setup_until = NULL WHERE setup = ? AND setup_until > ? AND customer IN (SELECT id FROM customers WHERE status = 'active') RETURNING id, customer AS customerId")
       .get(hashToken(token), hashToken(setupKey), Date.now());
     return (row as unknown as { id: string; customerId: string } | undefined) ?? null;
   }
@@ -365,6 +447,9 @@ export class Accounts {
 const CODE_MS = 15 * 60_000;
 /** No look-alikes such as 0 and O. */
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const randomLetters = (count: number) => Array.from({ length: count }, () => LETTERS[randomInt(LETTERS.length)]).join('');
+/** Easy to read out or type over. */
+const temporaryPassword = () => Array.from({ length: 4 }, () => randomLetters(4)).join('-').toLowerCase();
 
 /** Screens waiting to be added. Kept in memory: after a restart they simply get new codes. */
 export class PairingCodes {
@@ -381,7 +466,7 @@ export class PairingCodes {
     if (this.#waiting.size >= 2000 || [...this.#waiting.values()].filter((entry) => entry.from === from).length >= 50) {
       throw new InputError('Too many screens are waiting to be added. Try again later.', 429);
     }
-    const letters = Array.from({ length: 8 }, () => LETTERS[randomInt(LETTERS.length)]).join('');
+    const letters = randomLetters(8);
     const code = `${letters.slice(0, 4)}-${letters.slice(4)}`;
     this.#waiting.set(key, { code, from, expires: now + CODE_MS });
     return code;

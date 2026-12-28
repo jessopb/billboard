@@ -20,7 +20,7 @@ To update, pull the new code and run `make install` again. Logins and slides are
 
 ## The administrator
 
-The administrator runs the service. This login has no slides or screens of its own, and can't open a customer's. Add customers with `make add-account name=NAME`; each signs in at the same address to make their slideshow.
+The administrator runs the service. This login has no slides or screens of its own, and can't open a customer's. Sign in to add customers, reset their passwords, and suspend those who stop paying; [the central server guide](../../../../docs/CENTRAL.md#the-customers-page) explains the page. Each customer signs in at the same address to make their slideshow.
 
 `make config` suggests the username `admin` and generates a password, or lets you type one.
 
@@ -44,7 +44,7 @@ If creating the administrator fails, the service stays installed. Fix what the m
 ## Other commands
 
 ```bash
-make add-account name=NAME    # adds a customer; asks for a password of at least 10 characters
+make add-account name=NAME    # adds a customer without the website; asks for a password
 make add-admin name=NAME      # adds an administrator, for example when nobody knows the login anymore
 make remove-admin name=NAME   # never the last one
 make accounts                 # list everyone

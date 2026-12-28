@@ -15,7 +15,7 @@ import { useTask } from './useTask.ts';
 const DEFAULT_CANVAS = { width: 1920, height: 1080 };
 
 /** `username` is set on the central service, where Studio also manages screens. */
-export function App({ username }: { username?: string }) {
+export function App({ username, onPassword = () => {} }: { username?: string; onPassword?(): void }) {
   const [project, setProject] = useState<Project | null>(null);
   const [slides, setSlides] = useState<Slide[]>([]);
   const [openId, setOpenId] = useState('');
@@ -201,6 +201,7 @@ export function App({ username }: { username?: string }) {
         onExport={exportPublished}
         username={username}
         onScreens={() => setScreens(true)}
+        onPassword={onPassword}
         onSignOut={leave}
         onVersions={() => setHistory(true)}
         onPreview={openPreview}
