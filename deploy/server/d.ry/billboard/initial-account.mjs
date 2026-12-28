@@ -1,4 +1,4 @@
-// The first Billboard account: asked for by `make config`, created by `make install`.
+// The service administrator's login: asked for by `make config`, created by `make install`.
 //
 // The password only ever travels through files and stdin. It is never an argument, an environment
 // variable, a Make variable or part of a message. Needs nothing but Node.
@@ -14,7 +14,7 @@ const PASSWORD = 'BILLBOARD_INITIAL_PASSWORD';
 // The same rules as the service, which checks again.
 const VALID_USERNAME = /^[A-Za-z0-9][A-Za-z0-9._@+-]{1,79}$/;
 const USERNAME_HELP = 'Use 2 to 80 letters, digits or . _ @ + - for the username.';
-const MANUAL = 'make add-account name=NAME';
+const MANUAL = 'make add-admin name=NAME';
 
 /** Something the operator can act on. Shown without a stack trace. */
 class Problem extends Error {}
@@ -93,7 +93,7 @@ function ask(question, { suggestion = '', hidden = false } = {}) {
 
 async function askUsername(existing) {
   for (;;) {
-    const username = (await ask(`${USERNAME}: Enter the username of the first account, or leave it blank to add accounts yourself later (eg. admin)`, { suggestion: existing || 'admin' })).trim();
+    const username = (await ask(`${USERNAME}: Enter the username of the service administrator, or leave it blank to add one yourself later (eg. admin)`, { suggestion: existing || 'admin' })).trim();
     if (!username || VALID_USERNAME.test(username)) return username.toLowerCase();
     console.log(USERNAME_HELP);
   }
@@ -141,10 +141,10 @@ function exportPassword(envFile, scripts, username, password) {
   const { DRT_ENV_DIR, DEFAULT_SAVE_CLEARTEXT_PASSWORDS_JSON } = process.env;
   const folder = DRT_ENV_DIR ? path.join(DRT_ENV_DIR, path.basename(process.cwd())) : process.cwd();
   const file = path.join(folder, 'passwords.json');
-  const question = `Would you like to export the first account's username and cleartext password to the file ${file}`;
+  const question = `Would you like to export the administrator's username and cleartext password to the file ${file}`;
   const { status } = spawnSync(path.join(scripts, 'confirm'), [DEFAULT_SAVE_CLEARTEXT_PASSWORDS_JSON === 'true' ? 'yes' : 'no', question, '?'], { stdio: 'inherit' });
   if (status === 1) return;
-  if (status !== 0) throw new Problem("Cancelled. The first account's settings are saved, but not exported.");
+  if (status !== 0) throw new Problem("Cancelled. The administrator's login is saved, but not exported.");
   const data = loadPasswords(file);
   const key = path.basename(envFile).replace(/^\.env_/, '');
   data[key] = [...(data[key] ?? []).filter((entry) => entry?.username !== username), { username, password }];
@@ -159,7 +159,7 @@ async function configure(envFile, scripts) {
   const username = await askUsername(settings.username);
   if (!username) {
     saveSettings(envFile, '', '');
-    console.log(`# No first account. After installing, add one with: ${MANUAL}`);
+    console.log(`# No administrator. After installing, add one with: ${MANUAL}`);
     return;
   }
   if (settings.password) console.log(`# Using existing password for ${PASSWORD}`);
@@ -172,19 +172,19 @@ async function configure(envFile, scripts) {
 function install(envFile) {
   const { username, password } = readSettings(envFile);
   if (!username && !password) {
-    console.log(`There is no public sign-up. If there are no accounts yet, add the first one with: ${MANUAL}`);
+    console.log(`There is no public sign-up. If there is no administrator yet, add one with: ${MANUAL}`);
     return;
   }
   if (!username || !password) {
-    console.log(`The first account was not set up, because ${username ? PASSWORD : USERNAME} is blank in ${envFile}.`);
-    console.log(`Run make config and make install again, or add an account with: ${MANUAL}`);
+    console.log(`The administrator was not set up, because ${username ? PASSWORD : USERNAME} is blank in ${envFile}.`);
+    console.log(`Run make config and make install again, or add an administrator with: ${MANUAL}`);
     return;
   }
   if (!VALID_USERNAME.test(username)) throw new Problem(`${USERNAME} in ${envFile} can't be used. ${USERNAME_HELP}`);
   const command = `exec -T billboard node /app/central.js bootstrap ${username}`;
   const { status } = spawnSync('make', ['--no-print-directory', 'docker-compose-lifecycle-cmd', 'QUIET=true', `EXTRA_ARGS=${command}`], { input: `${password}\n`, stdio: ['pipe', 'inherit', 'inherit'] });
   if (status !== 0) {
-    throw new Problem(`The first account could not be checked or created. The reason is above; make logs may say more.\nThen run make install again, or add an account with: ${MANUAL}`);
+    throw new Problem(`The administrator could not be checked or created. The reason is above; make logs may say more.\nThen run make install again, or add an administrator with: ${MANUAL}`);
   }
 }
 

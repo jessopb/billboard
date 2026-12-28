@@ -50,8 +50,9 @@ export async function buildBase({ fontsDir, web, trustProxy = false }: { fontsDi
     if (error instanceof EditorDocumentError) return reply.code(400).send({ error: error.message });
     const status = error.statusCode ?? 500;
     if (status === 413) return reply.code(413).send({ error: 'That file is too large.' });
-    if (status >= 500) console.error(error);
-    return reply.code(status).send({ error: status >= 500 ? 'Something went wrong in the local API.' : error.message });
+    const unexpected = status >= 500 && !(error instanceof InputError);
+    if (unexpected) console.error(error);
+    return reply.code(status).send({ error: unexpected ? 'Something went wrong in the local API.' : error.message });
   });
   app.addHook('onSend', async (_request, reply) => void reply.header('x-content-type-options', 'nosniff'));
   app.addContentTypeParser(/^image\//, { parseAs: 'buffer' }, (_request, body, done) => done(null, body));

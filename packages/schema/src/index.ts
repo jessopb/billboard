@@ -80,6 +80,8 @@ export const sessionSchema = z.discriminatedUnion('mode', [
   z.object({
     mode: z.literal('central'),
     username: z.string().nullable(),
+    /** Manages the service, and has no slides or screens. */
+    admin: z.boolean(),
     /** Where slides load their files from, as browsers don't send the login along from inside a slide. */
     filesBase: z.string().regex(/^\/view\/[\w-]+\/$/).nullable(),
   }),

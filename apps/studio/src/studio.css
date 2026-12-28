@@ -133,6 +133,9 @@ aside .back { justify-self: start; height: 26px; margin-left: -8px; padding: 0 8
 .screens form.short { grid-template-columns: 1fr auto; }
 .setup { display: grid; gap: 8px; padding: 12px; border-radius: 8px; background: var(--desk); }
 .setup pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.6 ui-monospace, monospace; user-select: all; }
+.admin { max-width: 640px; margin: 0 auto; padding: 48px 24px; display: grid; gap: 16px; justify-items: start; }
+.admin h1 { font-size: 22px; }
+.admin pre { margin: 0; padding: 10px 14px; background: var(--control); border-radius: 6px; user-select: all; }
 .login { width: min(360px, 92vw); padding: 28px; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
 .login::backdrop { background: rgb(0 0 0 / 0.6); }
 .login form { display: grid; gap: 14px; }

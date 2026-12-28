@@ -82,3 +82,16 @@ test('sign in, add a kiosk, publish to it, and survive being signed out', async 
   await button(page, 'Sign out demo').click();
   await expect(again).toContainText('Sign in to edit');
 });
+
+test('an administrator gets the administration page instead of Studio, and can sign out', async ({ page }) => {
+  await page.goto(CENTRAL);
+  await page.getByLabel('Username').fill('boss');
+  await page.getByLabel('Password').fill('boss password');
+  await button(page, 'Sign in').click();
+  await expect(page.getByRole('heading', { name: 'Service administration' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(button(page, 'Publish')).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/admin.png' });
+  await button(page, 'Sign out').click();
+  await expect(page.getByRole('dialog', { name: 'Sign in' })).toBeVisible();
+});

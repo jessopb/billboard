@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Session } from '@billboard/schema';
 import { loadSession } from './api.ts';
+import { Admin } from './Admin.tsx';
 import { App } from './App.tsx';
 import { Login } from './Login.tsx';
 
@@ -28,7 +29,7 @@ export function Root() {
   };
   return (
     <>
-      {username && <App username={username} />}
+      {username && (session.admin ? <Admin username={username} /> : <App username={username} />)}
       {/* On top of Studio when a session runs out, so unsaved work stays. */}
       {(!username || signedOut) && <Login again={Boolean(username)} onSignedIn={onSignedIn} />}
     </>

@@ -1,10 +1,10 @@
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { unzipSync } from 'fflate';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
-import { Accounts, Queue, visitorOf } from '../../apps/api/src/accounts.ts';
+import { Accounts, Queue, viewKey, visitorOf } from '../../apps/api/src/accounts.ts';
 import { buildApp } from '../../apps/api/src/app.ts';
 import { exportBundle } from '../../apps/api/src/bundle.ts';
 import { buildCentralApp } from '../../apps/api/src/centralApp.ts';
@@ -22,8 +22,8 @@ beforeEach(async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   dir = await mkdtemp(path.join(tmpdir(), 'billboard-'));
   central = await buildCentralApp({ ...shared, dataDir: path.join(dir, 'central') });
-  await central.createAccount('Ann', PASSWORD);
-  await central.createAccount('bob', PASSWORD);
+  await central.createCustomer('Ann', PASSWORD);
+  await central.createCustomer('bob', PASSWORD);
 });
 afterEach(async () => {
   for (const kiosk of kiosks.splice(0)) await kiosk.close();
@@ -96,10 +96,10 @@ test('a password changed during a sign-in wins: no session for the old one', asy
   const { filesBase } = (await signedIn.call('GET', '/api/session')).json();
   // A second connection, as when the owner runs the command next to the service.
   const other = new DatabaseSync(path.join(dir, 'central/central.db'));
-  await central.createAccount('spare', 'the new password');
+  await central.createCustomer('spare', 'the new password');
   const pending = central.accounts.signIn('ann', PASSWORD);
   // The old password has been read by now, and is still being checked.
-  other.exec(`BEGIN IMMEDIATE; UPDATE accounts SET password = (SELECT password FROM accounts WHERE username = 'spare') WHERE username = 'ann';
+  other.exec(`BEGIN IMMEDIATE; UPDATE users SET password = (SELECT password FROM users WHERE username = 'spare') WHERE username = 'ann';
     DELETE FROM sessions; COMMIT;`);
   expect(await pending).toBeNull();
   expect(other.prepare('SELECT count(*) AS n FROM sessions').get()).toEqual({ n: 0 });
@@ -124,7 +124,7 @@ test('accounts never see or change each other', async () => {
   await ann.call('PUT', '/api/project', { ...project, title: "Ann's shop" });
   expect((await bob.call('GET', '/api/project')).json().title).toBe('Sample presentation');
   const revision = await ann.publish('secret');
-  const [annsFolder] = central.accounts.list().filter(({ username }) => username === 'ann').map(({ id }) => id);
+  const [annsFolder] = central.accounts.list().filter(({ username }) => username === 'ann').map(({ customerId }) => customerId);
   await writeFile(path.join(central.accounts.dataDirOf(annsFolder!), 'assets/private.png'), 'x');
   expect((await ann.call('GET', '/assets/private.png')).statusCode).toBe(200);
   for (const url of [
@@ -228,7 +228,7 @@ test('a screen keeps playing when the server is down, damaged or sends nonsense,
 
   // The new version is damaged on the server.
   const bad = await ann.publish('bad');
-  const folder = central.accounts.dataDirOf(central.accounts.list()[0]!.id);
+  const folder = central.accounts.dataDirOf(central.accounts.customers()[0]!.id);
   const file = path.join(folder, 'revisions', bad, 'slides/001.html');
   const original = await readFile(file);
   await writeFile(file, 'tampered');
@@ -277,7 +277,7 @@ test('a screen that cannot play what it downloaded says so, and repairs its copy
   const slide = path.join(dataDir, 'revisions', id, 'slides/001.html');
   const image = path.join(dataDir, 'revisions', id, 'project.json');
   await rm(slide);
-  const onServer = path.join(central.accounts.dataDirOf(central.accounts.list()[0]!.id), 'revisions', id, 'slides/001.html');
+  const onServer = path.join(central.accounts.dataDirOf(central.accounts.customers()[0]!.id), 'revisions', id, 'slides/001.html');
   const original = await readFile(onServer);
   await writeFile(onServer, 'tampered');
   const problem = { revisionId: id, message: 'The revision is incomplete' };
@@ -314,7 +314,7 @@ test('a screen that cannot play what it downloaded says so, and repairs its copy
 
 test('a download is the version that was asked for, even if another is published meanwhile', async () => {
   const ann = await as('ann');
-  const folder = central.accounts.dataDirOf(central.accounts.list()[0]!.id);
+  const folder = central.accounts.dataDirOf(central.accounts.customers()[0]!.id);
   const first = await ann.publish('one');
   const manifest = (await readActive(folder))!;
   await ann.publish('two');
@@ -373,9 +373,9 @@ test('a prepared kiosk links itself to the account that prepared it, once', asyn
 test('with codes turned off, unknown devices get nothing but prepared ones still work', async () => {
   const strict = await buildCentralApp({ ...shared, dataDir: path.join(dir, 'strict'), pairingCodes: false });
   try {
-    const account = await strict.createAccount('ann', PASSWORD);
+    const account = await strict.createCustomer('ann', PASSWORD);
     expect((await checkIn(strict, 'a', '127.0.0.1')).json()).toEqual({ paired: false, code: null });
-    const key = strict.accounts.prepareDevice(account.id, 'Counter');
+    const key = strict.accounts.prepareDevice(account.customerId, 'Counter');
     expect((await checkIn(strict, 'a', '127.0.0.1', key)).json()).toEqual({ paired: true, revisionId: null });
   } finally {
     await strict.close();
@@ -383,8 +383,8 @@ test('with codes turned off, unknown devices get nothing but prepared ones still
 });
 
 test('a flood from one network is limited, without affecting others or linked screens', async () => {
-  const account = central.accounts.list()[0]!;
-  const key = central.accounts.prepareDevice(account.id, 'Counter');
+  const account = (await central.accounts.signIn('ann', PASSWORD))!.user as { customerId: string };
+  const key = central.accounts.prepareDevice(account.customerId, 'Counter');
   await checkIn(central, 'linked', '2001:db8:1:1::1', key);
   // A new device and a new address in the same IPv6 network each time.
   const statuses: number[] = [];
@@ -419,18 +419,142 @@ test('only a few passwords are checked at once, and a flood is turned away', asy
   expect(most).toBe(2);
 });
 
+/** A database as the first version that had setup keys and Player reports left it, or an even older one. */
+async function olderDatabase(folder: string, version: 0 | 2, rows: string): Promise<void> {
+  await mkdir(folder, { recursive: true });
+  const db = new DatabaseSync(path.join(folder, 'central.db'));
+  db.exec(`PRAGMA journal_mode = WAL;
+    CREATE TABLE accounts (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL) STRICT;
+    CREATE TABLE sessions (token TEXT PRIMARY KEY, view TEXT NOT NULL UNIQUE, account TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE, expires INTEGER NOT NULL) STRICT;
+    ${version === 0
+      ? 'CREATE TABLE devices (id TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE, name TEXT NOT NULL, token TEXT NOT NULL UNIQUE, last_seen INTEGER, revision TEXT, error TEXT) STRICT;'
+      : 'CREATE TABLE devices (id TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE, name TEXT NOT NULL, token TEXT UNIQUE, setup TEXT UNIQUE, setup_until INTEGER, last_seen INTEGER, revision TEXT, error TEXT, playing TEXT) STRICT;'}
+    PRAGMA user_version = ${version}; ${rows}`);
+  db.close();
+}
+
 test('screens added before setup keys existed keep working', async () => {
   const folder = path.join(dir, 'older');
-  new Accounts(folder).close();
-  const db = new DatabaseSync(path.join(folder, 'central.db'));
-  db.exec(`DROP TABLE devices; PRAGMA user_version = 0;
-    CREATE TABLE devices (id TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE, name TEXT NOT NULL,
-      token TEXT NOT NULL UNIQUE, last_seen INTEGER, revision TEXT, error TEXT) STRICT;
-    INSERT INTO accounts VALUES ('a', 'ann', 'x'); INSERT INTO devices VALUES ('d', 'a', 'Window', 'hash', 5, NULL, NULL);`);
-  db.close();
+  await olderDatabase(folder, 0, "INSERT INTO accounts VALUES ('a', 'ann', 'x'); INSERT INTO devices VALUES ('d', 'a', 'Window', 'hash', 5, NULL, NULL);");
   for (let i = 0; i < 2; i++) {
     const accounts = new Accounts(folder);
     expect(accounts.devices('a')).toMatchObject([{ id: 'd', name: 'Window', lastSeenAt: 5, setupUntil: null, playing: null }]);
     accounts.close();
+  }
+});
+
+test('upgrading keeps every login, session, screen and file, makes nobody an administrator, and can be undone', async () => {
+  // Real data: two customers with slides, one called admin, a session, a linked kiosk and a prepared one.
+  await central.createCustomer('admin', PASSWORD);
+  const people = [await as('admin'), await as('bob')];
+  const revision = await people[0]!.publish('from admin');
+  const { setupKey } = (await people[0]!.call('POST', '/api/devices/prepare', { name: 'Window' })).json();
+  const { setupKey: unused } = (await people[1]!.call('POST', '/api/devices/prepare', { name: 'Later' })).json();
+  const cookie = String((await login('admin')).headers['set-cookie']).split(';')[0]!;
+  const checkIn = (app: Central, token: string, key?: string) =>
+    app.inject({ method: 'POST', url: '/api/device/check-in', headers: { authorization: `Bearer ${token}` }, payload: { revisionId: null, error: null, setupKey: key } });
+  const [window, later] = ['w'.repeat(43), 'l'.repeat(43)];
+  expect((await checkIn(central, window, setupKey)).json()).toEqual({ paired: true, revisionId: revision });
+
+  // The same data in the older tables. An account's ID named its folder.
+  const old = path.join(dir, 'before');
+  await cp(path.join(dir, 'central/accounts'), path.join(old, 'accounts'), { recursive: true });
+  await olderDatabase(old, 2, `ATTACH '${path.join(dir, 'central/central.db')}' AS now;
+    INSERT INTO accounts SELECT customer, username, password FROM now.users;
+    INSERT INTO sessions SELECT token, view, customer, expires FROM now.sessions s JOIN now.users u ON u.id = s.user;
+    INSERT INTO devices SELECT id, customer, name, token, setup, setup_until, last_seen, revision, error, playing FROM now.devices;`);
+  const files = async () => (await readdir(path.join(old, 'accounts'), { recursive: true })).sort();
+  const before = await files();
+  // Left by an earlier upgrade that was undone.
+  await writeFile(path.join(old, 'central-before-v3.db'), 'out of date');
+
+  for (let i = 0; i < 2; i++) {
+    const upgraded = await buildCentralApp({ ...shared, dataDir: old });
+    expect(upgraded.accounts.list().map(({ username, admin }) => [username, admin])).toEqual([['admin', false], ['ann', false], ['bob', false]]);
+    expect(await upgraded.accounts.createFirstAdmin('owner', PASSWORD)).toBeNull();
+    // Still signed in from before.
+    expect((await upgraded.inject({ url: '/api/active', headers: { cookie } })).json().manifest.revisionId).toBe(revision);
+    expect((await checkIn(upgraded, window)).json()).toEqual({ paired: true, revisionId: revision });
+    expect((await upgraded.inject({ url: `/api/device/revisions/${revision}`, headers: { authorization: `Bearer ${window}` } })).statusCode).toBe(200);
+    expect((await checkIn(upgraded, later, i ? undefined : unused)).json()).toEqual({ paired: true, revisionId: null });
+    expect((await upgraded.inject({ method: 'POST', url: '/api/login', payload: { username: 'bob', password: PASSWORD } })).statusCode).toBe(200);
+    await upgraded.close();
+  }
+  expect(await files()).toEqual(before);
+
+  // The copy made beforehand is what the previous version needs to start again.
+  const copy = path.join(old, 'central-before-v3.db');
+  expect((await stat(copy)).mode & 0o777).toBe(0o600);
+  const saved = new DatabaseSync(copy);
+  expect(saved.prepare('SELECT username FROM accounts ORDER BY username').all().map((row) => row.username)).toEqual(['admin', 'ann', 'bob']);
+  expect(saved.prepare("SELECT (SELECT count(*) FROM devices) AS devices, (SELECT count(*) > 0 FROM sessions) AS sessions, (SELECT user_version FROM pragma_user_version) AS version").get()).toEqual({ devices: 2, sessions: 1, version: 2 });
+  saved.close();
+});
+
+test('data from a newer version is refused, and a new database has no copy', async () => {
+  expect((await readdir(path.join(dir, 'central'))).filter((name) => name.includes('before'))).toEqual([]);
+  const folder = path.join(dir, 'newer');
+  new Accounts(folder).close();
+  const db = new DatabaseSync(path.join(folder, 'central.db'));
+  db.exec('PRAGMA user_version = 99');
+  db.close();
+  expect(() => new Accounts(folder)).toThrow(/newer version/);
+});
+
+test('an administrator has no slides or screens, and reaches nobody else\'s', async () => {
+  const revision = await (await as('ann')).publish('private');
+  await central.accounts.createAdmin('Boss', PASSWORD);
+  const boss = await as('boss');
+  expect((await boss.call('GET', '/api/session')).json()).toEqual({ mode: 'central', username: 'boss', admin: true, filesBase: null });
+  expect((await (await as('ann')).call('GET', '/api/session')).json()).toMatchObject({ username: 'ann', admin: false });
+  for (const [method, url] of [
+    ['GET', '/api/project'], ['PUT', '/api/project'], ['POST', '/api/publish'], ['GET', '/api/export'], ['GET', '/api/revisions'], ['GET', '/api/active'], ['PUT', '/api/active'],
+    ['GET', '/api/templates'], ['GET', '/api/devices'], ['POST', '/api/devices/prepare'], ['GET', '/assets/sample.png'], ['GET', `/revisions/${revision}/manifest.json`],
+  ] as const) expect([url, (await boss.call(method, url, method === 'GET' ? undefined : {})).statusCode]).toEqual([url, 403]);
+  // Nor with the address that works without a cookie.
+  const cookie = String((await login('boss')).headers['set-cookie']).split(';')[0]!.split('=')[1]!;
+  expect((await central.inject(`/view/${viewKey(cookie)}/revisions/${revision}/manifest.json`)).statusCode).toBe(404);
+});
+
+test('administrators are added and removed on purpose, never the last one, and it is written down', async () => {
+  const { accounts } = central;
+  await accounts.createAdmin('boss', PASSWORD);
+  await expect(accounts.createAdmin('ann', PASSWORD)).rejects.toThrow('"ann" already exists.');
+  expect(() => accounts.removeAdmin('boss')).toThrow(/only administrator/);
+  expect(() => accounts.removeAdmin('ann')).toThrow(/no administrator called/);
+  await accounts.createAdmin('second', PASSWORD);
+  const boss = await as('boss');
+  accounts.removeAdmin('Boss');
+  expect((await boss.call('GET', '/api/session')).json().username).toBeNull();
+  await accounts.setPassword('second', 'another password');
+  expect(accounts.log().map(({ action, username }) => `${action} ${username}`)).toEqual([
+    'changed password second', 'removed administrator boss', 'added administrator second', 'added administrator boss', 'added customer bob', 'added customer ann',
+  ]);
+  expect(JSON.stringify(accounts.log())).not.toContain('another password');
+});
+
+test('a customer whose files could not be prepared is not added', async () => {
+  const folders = () => readdir(path.join(dir, 'central/accounts'));
+  const before = await folders();
+  await expect(central.accounts.createCustomer('carl', PASSWORD, async (folder) => { await mkdir(folder); throw new Error('disk full'); })).rejects.toThrow('disk full');
+  await expect(central.createCustomer('ann', PASSWORD)).rejects.toThrow('already exists');
+  expect([central.accounts.customers().map(({ name }) => name), await folders()]).toEqual([['ann', 'bob'], before]);
+  await central.createCustomer('carl', PASSWORD);
+});
+
+test('an almost full disk refuses new files, but drafts, sign-ins and screens carry on', async () => {
+  const full = await buildCentralApp({ ...shared, dataDir: path.join(dir, 'full'), reserveBytes: Number.MAX_SAFE_INTEGER });
+  try {
+    await full.createCustomer('ann', PASSWORD);
+    const cookie = String((await full.inject({ method: 'POST', url: '/api/login', payload: { username: 'ann', password: PASSWORD } })).headers['set-cookie']).split(';')[0]!;
+    const project = (await full.inject({ url: '/api/project', headers: { cookie } })).json();
+    for (const [url, type] of [['/api/assets', 'image/png'], ['/api/videos', 'video/mp4'], ['/api/import', 'application/zip'], ['/api/publish', 'application/json'], ['/api/templates', 'application/json']] as const) {
+      const response = await full.inject({ method: 'POST', url, headers: { cookie, 'content-type': type }, payload: '{}' });
+      expect([url, response.statusCode, response.json().error]).toEqual([url, 507, expect.stringContaining('almost out of space')]);
+    }
+    expect((await full.inject({ method: 'PUT', url: '/api/project', headers: { cookie }, payload: project })).statusCode).toBe(200);
+    expect((await full.inject({ url: '/api/devices', headers: { cookie } })).statusCode).toBe(200);
+  } finally {
+    await full.close();
   }
 });

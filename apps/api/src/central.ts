@@ -6,10 +6,10 @@ import { prepareDataDir } from './app.ts';
 import { buildCentralApp } from './centralApp.ts';
 import { listen } from './listen.ts';
 
-/** The central service, and the commands that manage its accounts. Runs from the built `dist/` folder. */
+/** The central service, and the commands that manage who can sign in. Runs from the built `dist/` folder. */
 const here = import.meta.dirname;
 const dataDir = process.env.BILLBOARD_DATA_DIR;
-if (!dataDir) throw new Error('Set BILLBOARD_DATA_DIR to the folder that holds the accounts.');
+if (!dataDir) throw new Error('Set BILLBOARD_DATA_DIR to the folder that holds the customers.');
 const sampleDir = path.join(here, 'sample');
 
 /** Typed or piped in, and never shown or passed as an argument, where other programs could see it. */
@@ -40,7 +40,7 @@ async function serve(): Promise<void> {
     },
   });
   await listen(app, port, process.env.BILLBOARD_HOST);
-  console.log(`Billboard central service: port ${port}, ${app.accounts.list().length} accounts (data in ${dataDir})`);
+  console.log(`Billboard central service: port ${port}, ${app.accounts.customers().length} customers (data in ${dataDir})`);
 }
 
 /** The service may have been started only a moment ago. */
@@ -56,18 +56,27 @@ async function manage(command: string, username: string | undefined): Promise<vo
   if (command === 'bootstrap') await waitForService();
   const accounts = new Accounts(dataDir!);
   try {
-    if (command === 'accounts') for (const account of accounts.list()) console.log(account.username);
+    if (command === 'accounts') for (const { username: name, admin } of accounts.list()) console.log(admin ? `${name} (administrator)` : name);
     else if (command === 'add' && username) {
-      const account = await accounts.create(username, await askPassword());
-      await prepareDataDir(accounts.dataDirOf(account.id), sampleDir);
-      console.log(`Added ${account.username}.`);
+      const user = await accounts.createCustomer(username, await askPassword(), (folder) => prepareDataDir(folder, sampleDir));
+      console.log(`Added ${user.username}.`);
+    } else if (command === 'add-admin' && username) {
+      const user = await accounts.createAdmin(username, await askPassword());
+      console.log(`Added ${user.username} as an administrator.`);
+    } else if (command === 'remove-admin' && username) {
+      accounts.removeAdmin(username);
+      console.log(`Removed ${username}.`);
+    } else if (command === 'log') {
+      for (const { at, actor, action, username: name } of accounts.log()) console.log(`${new Date(at).toISOString()}  ${actor}  ${action}  ${name}`);
     } else if (command === 'bootstrap' && username) {
-      const account = await accounts.createFirst(username, await askPassword(), (folder) => prepareDataDir(folder, sampleDir));
-      console.log(account ? `Created the first account, ${account.username}.` : 'There are accounts already, so the first-account settings were not used. Nothing was changed.');
+      const user = await accounts.createFirstAdmin(username, await askPassword());
+      if (user) console.log(`Created the administrator, ${user.username}.`);
+      else if (accounts.list().some(({ admin }) => admin)) console.log('There is an administrator already, so the saved login was not used. Nothing was changed.');
+      else console.log('There are customers but no administrator. Nobody was changed. Add an administrator, with a name that is not in use yet: make add-admin name=NAME (or without Make: node /app/central.js add-admin NAME)');
     } else if (command === 'password' && username) {
       await accounts.setPassword(username, await askPassword());
       console.log(`Changed. ${username} is signed out everywhere.`);
-    } else throw new Error('Use: central.js [accounts | add NAME | bootstrap NAME | password NAME]. Without a command, it starts the service.');
+    } else throw new Error('Use: central.js [accounts | add NAME | password NAME | add-admin NAME | remove-admin NAME | bootstrap NAME | log]. Without a command, it starts the service.');
   } finally {
     accounts.close();
   }

@@ -62,7 +62,7 @@ Guide in `docs/CENTRAL.md`. Tested on one computer; not yet deployed anywhere.
 - [x] **5.1 Accounts.** Username and password, added by the server's owner. Every account has its own folder; tests check that accounts can't reach each other.
 - [x] **5.2 Studio on the server.** The same Studio, with a login. Unsaved work survives a session running out.
 - [x] **5.3 Local try-out.** `npm run dev:sync`. The development Player can also follow a real server, with `BILLBOARD_SERVER`; tested against a server on the same computer only.
-- [ ] **5.4 Several presentations per account**, with 3.1. Storage limits per account belong here too.
+- [ ] **5.4 Several presentations per account**, with 3.1. Storage limits are in 8.3.
 - [ ] **5.5 Pull mode.** Fetch a published presentation by hand, without following the account.
 
 ## M6. Managed devices
@@ -78,6 +78,15 @@ Guide in `docs/CENTRAL.md`. Tested on one computer; not yet deployed anywhere.
 - [x] **7.1 Container for the central service**, with install, update, backup and restore steps in `docs/CENTRAL.md`. Verified on this computer, including restoring a backup.
 - [ ] **7.2 First real deployment**, behind HTTPS. Needs the owner's go-ahead and a domain.
 - [ ] **7.3 The whole path on real hardware:** edit, publish, download, play offline.
+
+## M8. Selling it as a service
+
+Customers pay by invoice, outside Billboard. No public sign-up or card payments yet.
+
+- [x] **8.1 Administrators and customers.** Installing creates an administrator, who has no slides and can't open a customer's. Existing accounts become customers and keep everything. New files are refused when the disk is almost full.
+- [ ] **8.2 Customers page.** Add, suspend, reinstate and cancel customers, reset passwords, and see their screens and use. Suspended screens keep playing. People change their own password.
+- [ ] **8.3 Plans and limits.** Screens and storage per customer, renewal dates. The owner decides the numbers first.
+- [ ] **8.4 Permanent deletion.** After agreeing how long to keep data.
 
 ## Main risks
 

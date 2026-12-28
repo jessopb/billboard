@@ -2,7 +2,7 @@
 
 One server where people sign in, design their slides and publish them to their own screens. Screens fetch new versions themselves, so a store needs no open ports, and they keep playing when the server or the internet is down.
 
-Each account has one presentation, shown on all of its screens.
+Each customer has one presentation, shown on all of its screens. An administrator runs the service, and has no presentation.
 
 ## Try it on one computer
 
@@ -32,7 +32,7 @@ What you publish on the server now appears in this Player. Publishing in the loc
 
 ## Install
 
-If you use d.rymcg.tech, follow [its own guide](../deploy/server/d.ry/billboard/README.md) instead of this section. It also [creates the first account](../deploy/server/d.ry/billboard/README.md#the-first-account) for you.
+If you use d.rymcg.tech, follow [its own guide](../deploy/server/d.ry/billboard/README.md) instead of this section. It also [creates the administrator](../deploy/server/d.ry/billboard/README.md#the-administrator) for you.
 
 You need a Linux server with Docker, a domain name that points to it, and a reverse proxy that provides HTTPS, such as Traefik, Caddy or nginx.
 
@@ -49,19 +49,33 @@ Point the proxy at `127.0.0.1:3000`. It must:
 
 If the proxy itself runs in Docker, connect both to one Docker network instead and use port 3000 of the `billboard` service.
 
-## Accounts
+## Customers and administrators
 
 There is no public sign-up. Add people from the server, with these commands or with [`make`](../deploy/server/d.ry/billboard/README.md#other-commands) under d.rymcg.tech; you are asked for a password of at least 10 characters:
 
 ```bash
-docker compose exec billboard node /app/central.js add NAME
-docker compose exec billboard node /app/central.js password NAME   # also signs them out everywhere
-docker compose exec billboard node /app/central.js accounts        # lists everyone
+docker compose exec billboard node /app/central.js add-admin NAME      # an administrator
+docker compose exec billboard node /app/central.js add NAME            # a customer
+docker compose exec billboard node /app/central.js password NAME       # also signs them out everywhere
+docker compose exec billboard node /app/central.js accounts            # lists everyone
+docker compose exec billboard node /app/central.js remove-admin NAME   # never the last one
+docker compose exec billboard node /app/central.js log                 # the last 100 of these changes
 ```
+
+| | Administrator | Customer | Screen |
+| --- | --- | --- | --- |
+| Signs in with | username and password | username and password | its own key |
+| Edit, upload, publish, import and export | no | their own only | no |
+| Add and remove screens | no | their own only | no |
+| Fetch what is published | no | their own only | its customer's active version only |
+
+Administrators can't open a customer's slides through the website. Whoever can use the server itself, or its backups, still can.
+
+An administrator is always a separate login; a customer can't become one. For now the website shows administrators only a short page: managing customers there comes next.
 
 ## Add a screen
 
-There are two ways to link a kiosk to an account. Install it first, as described in [NUC.md](NUC.md).
+There are two ways to link a kiosk to a customer. Install it first, as described in [NUC.md](NUC.md).
 
 **With a setup key**, when you prepare the kiosk yourself:
 
@@ -86,7 +100,7 @@ Kiosks installed with an earlier version left that file readable by every user o
 
 If you prepare every kiosk yourself, set `BILLBOARD_PAIRING_CODES=off` in `deploy/server/.env`. Unknown devices then get nothing from the server.
 
-From then on the screen follows that account. Publishing on the kiosk itself is refused, so the two can't disagree. To make it independent again, remove the screen in Studio, remove the setting, and restart the service.
+From then on the screen follows that customer. Publishing on the kiosk itself is refused, so the two can't disagree. To make it independent again, remove the screen in Studio, remove the setting, and restart the service.
 
 Removing a screen in Studio stops its updates. It keeps playing what it has and shows a new code.
 
@@ -111,6 +125,17 @@ In `deploy/server`:
 ```bash
 git pull && docker compose up -d --build
 ```
+
+**The update that adds administrators changes the database.** [Back up](#back-up-and-restore) first. Logins, sessions, screens and files are kept. Everyone becomes a customer, so add an administrator afterwards with a name that isn't in use yet: `add-admin NAME`.
+
+To go back to the version before it, restore the backup and then start the older version. If you have no backup, the service left a copy of only the database, `central-before-v3.db`, next to `central.db` in the data volume. Logins and screens added since are lost when you put it back:
+
+```bash
+docker compose stop
+docker run --rm -v billboard-central_data:/data node:24-slim sh -c 'cd /data && test -f central-before-v3.db && rm -f central.db-wal central.db-shm && cp -p central-before-v3.db central.db'
+```
+
+Under d.rymcg.tech, use `make stop` and the volume `billboard_data`. Then start the older version. Never start the older version on the changed database: nobody could sign in. Delete the copy once you are happy, as it holds password hashes.
 
 If you installed from `deploy/central`, that folder is now `deploy/server`. Git doesn't move your settings, so run `mv -n deploy/central/.env deploy/server/` from the root of the repository after pulling, then continue in the new folder. The data stays where it is.
 
@@ -137,8 +162,8 @@ The backup holds password hashes and everyone's slides, so store it safely.
 ## Security
 
 - Passwords are stored as scrypt hashes. After 10 wrong tries for a name, that visitor waits 15 minutes.
-- Each screen has its own key, which can only fetch what its account has published. Nobody's password is on a screen.
-- Accounts can't see each other's slides, files or screens.
+- Each screen has its own key, which can only fetch what its customer has published. Nobody's password is on a screen.
+- Customers can't see each other's slides, files or screens.
 - One network can have 50 screens waiting for a code, and unknown devices may check in 120 times a minute. A whole IPv6 /64 network counts as one. Only two passwords are checked at a time. Linked screens are not affected by these limits.
 - These limits stop small floods, not large ones. Add rate limits in the reverse proxy, or a service in front of it. **The proxy must set `X-Forwarded-For`,** or all visitors share one limit.
-- There is no limit yet on how much space one account may use, so only add people you trust.
+- There is no limit yet on how much space one customer may use. When less than 2 GB is free, the server refuses new files and publishing from everyone, but drafts, sign-ins and screens carry on. The log then says "Refused to store files".
