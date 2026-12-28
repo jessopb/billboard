@@ -4,7 +4,7 @@ import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
 const central = { ...process.env, BILLBOARD_DATA_DIR: path.join(root, 'data/sync-central'), BILLBOARD_PORT: '3200', BILLBOARD_ALLOWED_HOSTS: '' };
-const kiosk = { ...process.env, BILLBOARD_DATA_DIR: path.join(root, 'data/sync-kiosk'), BILLBOARD_PORT: '3300', BILLBOARD_ALLOWED_HOSTS: '', BILLBOARD_SERVER: 'http://localhost:3200' };
+const kiosk = { ...process.env, BILLBOARD_DATA_DIR: path.join(root, 'data/sync-kiosk'), BILLBOARD_PORT: '3300', BILLBOARD_ALLOWED_HOSTS: '', BILLBOARD_SERVER: 'http://localhost:3200', BILLBOARD_SETUP_KEY: '' };
 const node = ['--disable-warning=ExperimentalWarning'];
 
 // Fails harmlessly when the account is already there. This password is only for trying things out.

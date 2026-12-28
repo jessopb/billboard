@@ -12,6 +12,24 @@ npm run dev:sync
 
 This starts a server and a kiosk side by side and prints their addresses. The data is in `data/sync-central` and `data/sync-kiosk`.
 
+## Use the development Player as a kiosk
+
+This connects `npm run dev` to a server that is already running, and keeps live reload:
+
+```bash
+BILLBOARD_SERVER=https://billboard.example.com npm run dev
+```
+
+1. Open http://localhost:3000/player/?screen. It shows a code.
+2. Sign in to Studio **on the server**, open **Screens** and enter the code.
+
+What you publish on the server now appears in this Player. Publishing in the local Studio is refused while it is linked.
+
+- **With a setup key** instead of a code, also set `BILLBOARD_SETUP_KEY`. It works once; remove it afterwards, and the link stays.
+- **In a file:** both settings can go in `.env` in the repository's root folder, which Git ignores. Settings in the shell win. In the shell, a key can end up in its history.
+- **Data** is in `data/dev-kiosk`, so your own project in `data/dev` is untouched. For more than one test kiosk, give each its own folder with `BILLBOARD_DATA_DIR=/absolute/path`. If you already set that, choose another folder: a linked kiosk replaces what is playing there.
+- **To go back**, remove `BILLBOARD_SERVER`, the key and any data folder you set, from both the shell and `.env`, then restart.
+
 ## Install
 
 If you use d.rymcg.tech, follow [its own guide](../deploy/billboard/README.md) instead of this section.

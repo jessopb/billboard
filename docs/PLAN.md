@@ -61,7 +61,7 @@ Guide in `docs/CENTRAL.md`. Tested on one computer; not yet deployed anywhere.
 
 - [x] **5.1 Accounts.** Username and password, added by the server's owner. Every account has its own folder; tests check that accounts can't reach each other.
 - [x] **5.2 Studio on the server.** The same Studio, with a login. Unsaved work survives a session running out.
-- [x] **5.3 Local try-out.** `npm run dev:sync`.
+- [x] **5.3 Local try-out.** `npm run dev:sync`. The development Player can also follow a real server, with `BILLBOARD_SERVER`; tested against a server on the same computer only.
 - [ ] **5.4 Several presentations per account**, with 3.1. Storage limits per account belong here too.
 - [ ] **5.5 Pull mode.** Fetch a published presentation by hand, without following the account.
 
