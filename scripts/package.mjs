@@ -19,7 +19,8 @@ const name = `billboard-${version}`;
 const release = path.join(root, 'release');
 const folder = path.join(release, name);
 mkdirSync(folder, { recursive: true });
-cpSync(path.join(root, 'deploy/nuc'), folder, { recursive: true });
+// Hidden files are never part of a release, as they could be someone's local settings.
+cpSync(path.join(root, 'deploy/kiosk'), folder, { recursive: true, filter: (file) => !path.basename(file).startsWith('.') });
 cpSync(path.join(root, 'dist'), path.join(folder, 'app'), { recursive: true });
 copyFileSync(process.execPath, path.join(folder, 'node'));
 chmodSync(path.join(folder, 'node'), 0o755);

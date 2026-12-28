@@ -8,6 +8,7 @@ data/
 !.env.example
 !.env-dist
 passwords.json
+docker-compose.override*.yaml
 test-results/
 playwright-report/
 *.tsbuildinfo

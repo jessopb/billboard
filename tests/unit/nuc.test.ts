@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from 'vitest';
 
-const read = (name: string) => readFile(`deploy/nuc/${name}`, 'utf8');
+const read = (name: string) => readFile(`deploy/kiosk/${name}`, 'utf8');
 
 test("a kiosk's setup key is for root and the service only, never for the screen's user or Chrome", async () => {
   const install = await read('install.sh');
