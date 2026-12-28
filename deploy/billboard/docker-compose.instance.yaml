@@ -11,6 +11,8 @@
 #@ homepage_group = data.values.homepage_group
 #@ homepage_name = data.values.homepage_name
 #@ homepage_icon = data.values.homepage_icon
+#@ homepage_description = data.values.homepage_description
+#@ homepage_show_stats = data.values.homepage_show_stats
 #@yaml/text-templated-strings
 services:
   billboard:
@@ -32,4 +34,6 @@ services:
       - "homepage.name=(@= homepage_name @)"
       - "homepage.icon=(@= homepage_icon @)"
       - "homepage.href=https://(@= traefik_host @)"
+      - "homepage.description=(@= homepage_description or traefik_host @)"
+      - "homepage.showStats=(@= homepage_show_stats or 'true' @)"
       #@ end

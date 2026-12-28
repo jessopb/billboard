@@ -12,7 +12,7 @@ config-hook:
 
 .PHONY: override-hook
 override-hook:
-	@${BIN}/docker_compose_override ${ENV_FILE} project=:billboard instance=@BILLBOARD_INSTANCE traefik_host=@BILLBOARD_TRAEFIK_HOST ip_sourcerange=@BILLBOARD_IP_SOURCERANGE traefik_entrypoint=BILLBOARD_TRAEFIK_ENTRYPOINT homepage_labels_enable=BILLBOARD_HOMEPAGE_LABELS_ENABLE homepage_group=BILLBOARD_HOMEPAGE_GROUP homepage_name=BILLBOARD_HOMEPAGE_NAME homepage_icon=BILLBOARD_HOMEPAGE_ICON
+	@${BIN}/docker_compose_override ${ENV_FILE} project=:billboard instance=@BILLBOARD_INSTANCE traefik_host=@BILLBOARD_TRAEFIK_HOST ip_sourcerange=@BILLBOARD_IP_SOURCERANGE traefik_entrypoint=BILLBOARD_TRAEFIK_ENTRYPOINT homepage_labels_enable=BILLBOARD_HOMEPAGE_LABELS_ENABLE homepage_group=BILLBOARD_HOMEPAGE_GROUP homepage_name=BILLBOARD_HOMEPAGE_NAME homepage_icon=BILLBOARD_HOMEPAGE_ICON homepage_description=BILLBOARD_HOMEPAGE_DESCRIPTION homepage_show_stats=BILLBOARD_HOMEPAGE_SHOW_STATS
 
 .PHONY: install-hook-pre
 install-hook-pre:
