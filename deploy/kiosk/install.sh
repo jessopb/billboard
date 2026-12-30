@@ -6,7 +6,21 @@ set -euo pipefail
 
 here=$(dirname "$(readlink -f "$0")")
 version=$(cat "$here/VERSION")
+[[ $version =~ ^[0-9][0-9A-Za-z.-]*$ ]] || { echo "Invalid release version." >&2; exit 1; }
 target=/opt/billboard/releases/$version
+
+for file in /etc/systemd/system/billboard{,-kiosk}.service; do
+  if [ -L "$file" ] || { [ -e "$file" ] && ! grep -Eq '^ExecStart=(/usr/bin/cage -- )?/opt/billboard/current/' "$file"; }; then
+    echo "Unrecognized unit at $file. Nothing was changed." >&2
+    exit 1
+  fi
+done
+
+# Never replace a directory belonging to something else.
+if [ -L "$target" ] || { [ -e "$target" ] && [ "$(cat "$target/VERSION" 2>/dev/null)" != "$version" ]; }; then
+  echo "Unrecognized release at $target. Nothing was changed." >&2
+  exit 1
+fi
 
 id billboard >/dev/null 2>&1 || useradd --system --home-dir /var/lib/billboard --shell /usr/sbin/nologin billboard
 mkdir -p /opt/billboard/releases /etc/billboard
@@ -30,11 +44,14 @@ if [ "$here" != "$target" ]; then
     exit 1
   fi
   # Copy beside the target first, so an interrupted copy is never mistaken for a release.
-  rm -rf "$target.partial" "$target"
-  cp -R "$here" "$target.partial"
-  chown -R root:root "$target.partial"
-  chmod -R u=rwX,go=rX "$target.partial"
-  mv "$target.partial" "$target"
+  stage=$(mktemp -d "$target.partial.XXXXXXXX")
+  trap 'rm -rf -- "$stage"' EXIT
+  cp -R "$here/." "$stage"
+  chown -R root:root "$stage"
+  chmod -R u=rwX,go=rX "$stage"
+  rm -rf -- "$target"
+  mv -T "$stage" "$target"
+  trap - EXIT
 fi
 
 exec "$target/activate.sh" "$version"
