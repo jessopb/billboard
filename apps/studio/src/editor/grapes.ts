@@ -367,8 +367,7 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
     },
 
     addSlide(from) {
-      // Not randomUUID, which browsers leave out when Studio is opened over plain HTTP from another computer.
-      const id = `slide-${[...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+      const id = `slide-${crypto.randomUUID()}`;
       changeSlides(() => {
         editor.Pages.add({ id }, { select: true });
         if (from) root().append(copiesFrom(from));

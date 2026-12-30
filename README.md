@@ -43,7 +43,7 @@ Press **Publish** in Studio and the Player picks up the change within a few seco
 
 ## Settings
 
-All optional. Copy `.env.example` to `.env`, edit it, and restart `npm run dev`. To open `npm run dev` from other devices, set `BILLBOARD_DEV_HOST=0.0.0.0` there. There is no login, so anyone on that network can then edit and publish.
+All optional. Copy `.env.example` to `.env`, edit it, and restart `npm run dev`.
 
 The Studio you run on your own computer or a kiosk has no login, so keep it on that machine. If you put it behind a reverse proxy, restrict who can reach it there. Only the [central server](docs/CENTRAL.md) has logins.
 

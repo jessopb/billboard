@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import { devServer, ports, serverOptions, studioProxy } from '../../vite.shared.ts';
+import { ports, serverOptions, studioProxy } from '../../vite.shared.ts';
 
 const server = serverOptions(ports.studio, studioProxy);
 
@@ -33,7 +33,7 @@ export default defineConfig(({ command, isPreview }) => {
   return {
     plugins: [react(), contentSecurityPolicy(nonce)],
     html: nonce ? { cspNonce: nonce } : {},
-    server: { ...server, ...devServer },
+    server,
     preview: server,
     // Slide assets own /assets, so Studio's own files go elsewhere.
     build: { assetsDir: 'static' },

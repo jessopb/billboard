@@ -23,16 +23,6 @@ export function serverOptions(port: number, proxy: ServerOptions['proxy']) {
 
 const api = local(ports.api);
 
-/**
- * Only for `npm run dev`, which can be opened to other devices on the network. Studio has no login,
- * so this is off by default, and nothing else reads it.
- */
-export const devServer = {
-  host: env.BILLBOARD_DEV_HOST || '127.0.0.1',
-  // Vite can serve any file in the repository. The first four are its own defaults.
-  fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/data/**'] },
-};
-
 /** Studio manages everything, and also serves the Player at /player/. */
 export const studioProxy = {
   '/api': api,
