@@ -1,3 +1,4 @@
+import { HelpMenu } from './HelpMenu.tsx';
 import type { ReactNode, RefObject } from 'react';
 import { Download, FolderOpen, HardDrive, History, Image, KeyRound, LogOut, MonitorPlay, Play, Redo2, Save, Shapes, Tv, Type, Undo2, Upload, Video } from 'lucide-react';
 import { FileButton } from './FileButton.tsx';
@@ -73,6 +74,7 @@ export function TopBar({ title, ready, busy, status, hasVideo, editor, username,
         {username && <button className="quiet" onClick={on.onScreens}><Tv />Screens</button>}
         <a className="button quiet" href="/player/" target="_blank" rel="noreferrer" title="Open the player in a new tab"><MonitorPlay />Player</a>
         <button className="quiet" disabled={!ready} onClick={on.onPreview}><Play />Preview</button>
+        <HelpMenu />
       </div>
       <div className="group">
         <button disabled={busy || !ready} onClick={on.onSave}><Save />Save</button>
