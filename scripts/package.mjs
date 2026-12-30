@@ -1,13 +1,13 @@
 // Packs dist/, Node and the install scripts into one file for the store device, in release/.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 /** What the app consists of. Anything else in dist/ stays out, such as downloads for kiosks. */
 const APP = ['server.js', 'central.js', 'package.json', 'shared', 'studio', 'player', 'fonts', 'font-licenses', 'sample', 'node_modules'];
-/** What installs it. Other files in deploy/kiosk could be someone's own. */
-const INSTALLER = /^(?:[\w-]+\.(?:sh|service)|README\.md|billboard\.env)$/;
+/** What installs it, by name. Any other file in deploy/kiosk could be someone's own, with their passwords in it. */
+export const INSTALLER = ['README.md', 'activate.sh', 'billboard-kiosk.service', 'billboard.env', 'billboard.service', 'install-kiosk.sh', 'install.sh', 'kiosk.sh', 'uninstall.sh', 'update.sh'];
 /** Settings, keys and data. None of these belong anywhere in the app. */
 const PRIVATE = /^\.|\.(?:env|pem|key|p12|pfx|der|db|sqlite)$|^passwords\.json/i;
 
@@ -38,7 +38,12 @@ export function pack({ root, out, node = process.execPath, now = new Date() }) {
     const stage = path.join(work, 'stage');
     const app = path.join(stage, 'app');
     mkdirSync(app, { recursive: true });
-    for (const name of readdirSync(path.join(root, 'deploy/kiosk')).filter((file) => INSTALLER.test(file))) cpSync(path.join(root, 'deploy/kiosk', name), path.join(stage, name));
+    for (const name of INSTALLER) {
+      const file = path.join(root, 'deploy/kiosk', name);
+      // A link could lead to anything on this computer.
+      if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) throw new Error(`deploy/kiosk/${name} is missing or not a regular file, so nothing was packed.`);
+      cpSync(file, path.join(stage, name));
+    }
     for (const name of APP) {
       if (!existsSync(path.join(root, 'dist', name))) throw new Error(`dist/${name} is missing. Build first.`);
       cpSync(path.join(root, 'dist', name), path.join(app, name), { recursive: true });

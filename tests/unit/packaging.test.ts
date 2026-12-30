@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 // Plain scripts without types.
 const load = (name: string) => import(path.resolve('scripts', name));
-const { pack } = await load('package.mjs');
+const { pack, INSTALLER } = await load('package.mjs');
 const { makeDownloads } = await load('downloads.mjs');
 const SUMS = 'billboard-linux-x64.sha256';
 
@@ -43,16 +43,35 @@ afterEach(() => rm(dir, { recursive: true, force: true }));
 describe('packing', () => {
   test('ships the app, the installer and Node, and nothing else', async () => {
     // Left behind by someone, or by an earlier build.
-    for (const name of ['dist/.env', 'dist/notes.txt', 'dist/downloads/old.tar.gz', 'deploy/kiosk/.env', 'deploy/kiosk/release.pem', 'out/.packing-old/stage/app/secret']) await put(name, 'secret');
+    for (const name of ['dist/.env', 'dist/notes.txt', 'dist/downloads/old.tar.gz', 'deploy/kiosk/.env', 'deploy/kiosk/release.pem', 'deploy/kiosk/local-setup.sh', 'deploy/kiosk/local.service', 'out/.packing-old/stage/app/secret']) await put(name, 'secret');
     const archive = packed();
     const names = contents(archive);
-    for (const name of ['VERSION', 'node', 'install.sh', 'update.sh', 'billboard.env', 'billboard.service', 'app/server.js', 'app/fonts/a.woff2', 'app/node_modules/sharp/lib/sharp.node']) expect(names).toContain(name);
+    expect(names.filter((name) => name && !name.startsWith('app/')).sort()).toEqual([...INSTALLER, 'VERSION', 'node'].sort());
+    for (const name of ['app/server.js', 'app/fonts/a.woff2', 'app/node_modules/sharp/lib/sharp.node']) expect(names).toContain(name);
     expect(names.filter((name) => /\/\.|^\.|notes|downloads|pem|secret/.test(name))).toEqual([]);
     const target = path.join(dir, 'unpacked');
     await mkdir(target);
     execFileSync('tar', ['-xzf', archive, '-C', target, '--strip-components=1']);
-    for (const name of ['node', 'install.sh', 'activate.sh', 'update.sh', 'kiosk.sh']) expect((await stat(path.join(target, name))).mode & 0o100, name).toBeTruthy();
+    for (const name of ['node', ...INSTALLER.filter((file: string) => file.endsWith('.sh'))]) expect((await stat(path.join(target, name))).mode & 0o100, name).toBeTruthy();
     expect(await readdir(path.join(dir, 'out'))).toEqual([path.basename(archive)]);
+  });
+
+  test('every installer file in Git is shipped', () => {
+    const tracked = execFileSync('git', ['ls-files', 'deploy/kiosk'], { encoding: 'utf8' }).trim().split('\n').map((name) => path.basename(name));
+    expect([...INSTALLER].sort()).toEqual(tracked.sort());
+  });
+
+  test('refuses an installer file that is missing or a link', async () => {
+    for (const name of INSTALLER) {
+      const file = path.join(root, 'deploy/kiosk', name);
+      await rm(file);
+      expect(() => packed(), name).toThrow(`deploy/kiosk/${name} is missing`);
+      await symlink(path.resolve('deploy/kiosk', name), file);
+      expect(() => packed(), name).toThrow(`deploy/kiosk/${name} is missing or not a regular file`);
+      await rm(file);
+      await cp(path.resolve('deploy/kiosk', name), file);
+    }
+    expect(await readdir(path.join(dir, 'out'))).toEqual([]);
   });
 
   test('refuses settings, keys, data and links anywhere in the app', async () => {
