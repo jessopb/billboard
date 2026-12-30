@@ -66,9 +66,12 @@ export function styleBackgroundVideo(video: HTMLVideoElement, canvas: CanvasSize
   video.style.cssText = `position: absolute; left: 0; top: 0; width: ${canvas.width}px; height: ${canvas.height}px; object-fit: cover; pointer-events: none;`;
 }
 
+/** The video is already here or on this machine, so one that takes longer than this won't play. */
+const VIDEO_WAIT_MS = 30_000;
+
 export interface MountedSlide {
   element: HTMLElement;
-  /** Settles once everything is ready to show. A broken video never blocks the slide. */
+  /** Settles once everything is ready to show. A broken or stuck video never blocks the slide. */
   ready: Promise<void>;
   start(): void;
   stop(): void;
@@ -86,7 +89,7 @@ export function mountSlide(page: { src: string } | { srcdoc: string }, canvas: C
     // Outside the slide's frame, which isn't allowed to start videos.
     video = document.createElement('video');
     styleBackgroundVideo(video, canvas);
-    waiting.push(settled(video, 'loadeddata', 'error'));
+    waiting.push(Promise.race([settled(video, 'loadeddata', 'error'), new Promise((resolve) => setTimeout(resolve, VIDEO_WAIT_MS))]));
     video.src = videoUrl;
     element.append(video);
   }

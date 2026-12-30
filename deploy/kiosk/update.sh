@@ -18,6 +18,18 @@ configured_server() {
   [ ! -e $settings ] || sed -nE 's/^[[:space:]]*BILLBOARD_SERVER=//p' $settings | tail -n 1 | tr -d "\"'[:space:]"
 }
 
+# An older release's installer knows nothing of the watchdog, so take its units out here.
+remove_stale_watchdog() {
+  local units=/etc/systemd/system/billboard-kiosk-watchdog
+  [ ! -e $root/current/watchdog.sh ] && [ -e $units.timer ] && [ ! -L $units.timer ] && [ ! -L $units.service ] || return 0
+  grep -q '^Unit=billboard-kiosk-watchdog\.service$' $units.timer || return 0
+  [ ! -e $units.service ] || grep -q '^ExecStart=/opt/billboard/current/watchdog\.sh$' $units.service || return 0
+  systemctl stop billboard-kiosk-watchdog.timer billboard-kiosk-watchdog.service || true
+  systemctl disable billboard-kiosk-watchdog.timer || true
+  rm -f $units.timer $units.service
+  systemctl daemon-reload
+}
+
 # Everything is in a function, so that nothing runs if this file arrives incomplete.
 main() {
   local server='' desktop=() argument
@@ -87,6 +99,7 @@ If you changed the key or moved to another server yourself, remove $trusted and 
     else
       "$work/billboard-$version/install.sh"
     fi
+    remove_stale_watchdog
   fi
 
   local following

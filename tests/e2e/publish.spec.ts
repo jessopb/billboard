@@ -79,6 +79,9 @@ test('upload → edit → publish → loop → offline → publish again', async
   const slide = (number: string) => expect(showing).toHaveAttribute('src', new RegExp(`/slides/${number}\\.html$`));
   await slide('001');
   await expect(player.frameLocator('.showing iframe').getByText('Welcome to the store')).toBeVisible();
+  // Unattended playback hides the pointer: the page hides its cursor and slides take no mouse.
+  expect(await player.evaluate(() => getComputedStyle(document.body).cursor)).toBe('none');
+  await expect(player.locator('.slide.showing')).toHaveCSS('pointer-events', 'none');
   await slide('002');
   expect(await centreColour(player)).toEqual([255, 0, 0]);
   await slide('001');
@@ -315,6 +318,18 @@ test('a background video plays behind the slide, on screen only, and offline', a
   const player = await context.newPage();
   await player.goto('/player/');
   await expect(player.locator('.showing video')).toBeAttached({ timeout: 15_000 });
+
+  // A video that neither loads nor fails doesn't hold up the slides for good.
+  const stuck = await context.newPage();
+  await stuck.addInitScript(() => addEventListener('loadeddata', (event) => event.stopImmediatePropagation(), true));
+  await stuck.clock.install();
+  await stuck.goto('/player/');
+  await expect(stuck.locator('.slide video')).toBeAttached();
+  await expect(stuck.locator('.showing')).toHaveCount(0);
+  await stuck.clock.fastForward(31_000);
+  await expect(stuck.locator('.showing')).toHaveCount(1);
+  await stuck.close();
+
   await context.setOffline(true);
   await expect.poll(() => isGreen(player)).toBe(true);
   const time = () => player.locator('.showing video').evaluate((video: HTMLVideoElement) => video.currentTime);
@@ -487,4 +502,71 @@ test('an earlier version can be put back on the TV, and old ones deleted', async
   await expect(page.getByLabel(/^Colour/)).toHaveValue('#ff0000');
   await player.reload();
   await expect.poll(() => centreColour(player), { timeout: 15_000 }).toEqual([0, 255, 0]);
+});
+
+test('a slow download never looks like a frozen browser', async ({ page, context }) => {
+  test.setTimeout(60_000);
+  await page.goto('/');
+  // Every slide changes at most every second, so a new revision can take over between slides
+  // quickly, whatever the earlier tests left in the draft.
+  const slides = page.getByRole('button', { name: /^\d+\. / });
+  await expect(slides.first()).toBeVisible();
+  for (const slide of await slides.all()) {
+    await slide.click();
+    await setSeconds(page, 1);
+  }
+  await button(page, 'Publish').click();
+  await expect(page.getByRole('status')).toHaveText('Published');
+  const player = await context.newPage();
+  // Only the kiosk's own window reports what it is showing.
+  await player.goto('/player/?screen');
+  const showing = player.locator('.showing iframe');
+  await expect(showing).toHaveAttribute('src', /\/slides\/\d+\.html$/);
+  // The report reaches the local service's health check, which the watchdog reads.
+  const lastSeen = () => player.evaluate(() => fetch('/api/health').then((r) => r.json() as Promise<{ playerLastSeenMs: number | null }>).then((health) => health.playerLastSeenMs));
+  await expect.poll(lastSeen, { timeout: 10_000 }).toBeGreaterThan(0);
+  const old = (await showing.getAttribute('src'))!.match(/revisions\/([^/]+)/)![1]!;
+
+  // Hold up one file of the next revision, as a slow disk or a big video would: loading waits
+  // for every file, so one is enough, and the other connections stay free for reporting.
+  let held = false;
+  await context.route('**/revisions/**', async (route) => {
+    if (route.request().url().includes(`/revisions/${old}/`) || held) return route.continue();
+    held = true;
+    await new Promise((resolve) => setTimeout(resolve, 18_000));
+    return route.continue();
+  });
+  await addBlank(page);
+  await button(page, 'Publish').click();
+  await expect(page.getByRole('status')).toHaveText('Published');
+
+  // The old slides keep playing, and keep being reported: without this, the watchdog would
+  // restart a healthy browser in the middle of a download.
+  await player.waitForTimeout(12_000);
+  const seen = await lastSeen();
+  expect(seen, 'the Player kept reporting during the download').not.toBeNull();
+  expect(Date.now() - seen!).toBeLessThan(8_000);
+
+  // Once the held-up files arrive, the new revision takes over.
+  await expect(showing).not.toHaveAttribute('src', new RegExp(`/revisions/${old}/`), { timeout: 25_000 });
+  await context.unroute('**/revisions/**');
+});
+
+test('a load that gets stuck is tried again', async ({ page, context }) => {
+  await page.goto('/');
+  await button(page, 'Publish').click();
+  await expect(page.getByRole('status')).toHaveText('Published');
+  const player = await context.newPage();
+  await player.clock.install();
+  // One file never arrives the first time.
+  let asked = 0;
+  await player.route('**/revisions/*/slides/001.html', (route) => (asked++ ? route.continue() : undefined));
+  await player.goto('/player/');
+  await expect.poll(() => asked).toBe(1);
+  await player.clock.fastForward(50_000);
+  await expect(player.locator('.slide')).toHaveCount(0);
+  await player.clock.fastForward(11_000);
+  await player.clock.fastForward(4_000);
+  await expect(player.locator('.showing')).toHaveCount(1);
+  expect(asked).toBeGreaterThan(1);
 });

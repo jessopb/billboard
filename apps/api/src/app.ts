@@ -93,7 +93,6 @@ export async function buildBase({ fontsDir, web, trustProxy = false, bodyLimit =
     await app.register(fastifyStatic, { root: path.resolve(web.studioDir), prefix: '/', decorateReply: false });
     app.get('/player', (_request, reply) => reply.redirect('/player/'));
   }
-  app.get('/api/health', async () => ({ ok: true }));
   return app;
 }
 
@@ -208,6 +207,9 @@ export async function buildApp({ dataDir, sampleDir, fontsDir, web, server, setu
   await prepareDataDir(dataDir, sampleDir);
   const sync = server ? await ScreenSync.open(dataDir, server, setupKey) : null;
   const app = await buildBase({ fontsDir, web });
+  /** When the Player on this machine last reported. The kiosk's watchdog reads it to notice a frozen browser. */
+  let playerLastSeenMs: number | null = null;
+  app.get('/api/health', async () => ({ ok: true, playerLastSeenMs }));
   app.addHook('onRequest', async (request) => void (request.dataDir = dataDir));
   addPresentationRoutes(app, fontsDir, () => {
     if (sync?.paired) throw new InputError(`This screen follows ${sync.host}. Publish there instead.`, 409);
@@ -217,7 +219,9 @@ export async function buildApp({ dataDir, sampleDir, fontsDir, web, server, setu
   app.get('/api/active', async () => ({ manifest: await readActive(dataDir), pairing: sync?.unlinked ? { ...sync.unlinked, host: sync.host } : null }));
   /** From the Player on the screen itself, every few seconds. */
   app.post('/api/playback', { bodyLimit: 10_000 }, async (request) => {
-    sync?.playerReported(playbackSchema.parse(request.body));
+    const playback = playbackSchema.parse(request.body);
+    playerLastSeenMs = Date.now();
+    sync?.playerReported(playback);
     return { ok: true };
   });
   app.addHook('onClose', () => sync?.stop());

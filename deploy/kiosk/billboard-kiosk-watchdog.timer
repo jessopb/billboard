@@ -1,0 +1,14 @@
+[Unit]
+Description=Watches the Billboard Player for a frozen browser
+# Older releases have no watchdog, and their own installer leaves these units behind.
+ConditionPathExists=/opt/billboard/current/watchdog.sh
+
+[Timer]
+# The kiosk may still be starting up after a boot, so begin gently.
+OnBootSec=2min
+OnUnitActiveSec=30s
+AccuracySec=5s
+Unit=billboard-kiosk-watchdog.service
+
+[Install]
+WantedBy=timers.target

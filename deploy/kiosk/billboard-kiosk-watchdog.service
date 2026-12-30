@@ -1,0 +1,9 @@
+[Unit]
+Description=Checks that the Billboard Player is still answering
+After=billboard.service billboard-kiosk.service
+# Older releases have no watchdog, and their own installer leaves these units behind.
+ConditionPathExists=/opt/billboard/current/watchdog.sh
+
+[Service]
+Type=oneshot
+ExecStart=/opt/billboard/current/watchdog.sh

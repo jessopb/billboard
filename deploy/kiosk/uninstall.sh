@@ -3,16 +3,22 @@
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Run this with sudo." >&2; exit 1; }
 
+# A unit we own, with the ExecStart it must have. Absent is fine; anything else is not.
+owned() {
+  [ -L "$1" ] && return 1
+  [ -e "$1" ] || return 0
+  grep -Eq "$2" "$1"
+}
 for file in /etc/systemd/system/billboard{,-kiosk}.service; do
-  if [ -L "$file" ] || { [ -e "$file" ] && ! grep -Eq '^ExecStart=(/usr/bin/cage -- )?/opt/billboard/current/' "$file"; }; then
-    echo "Unrecognized unit at $file. Nothing was changed." >&2
-    exit 1
-  fi
+  owned "$file" '^ExecStart=(/usr/bin/cage -- )?/opt/billboard/current/' || { echo "Unrecognized unit at $file. Nothing was changed." >&2; exit 1; }
 done
+# Installed with the kiosk, so a service-only installation has neither of these.
+owned /etc/systemd/system/billboard-kiosk-watchdog.service '^ExecStart=/opt/billboard/current/watchdog\.sh$' || { echo "Unrecognized unit at /etc/systemd/system/billboard-kiosk-watchdog.service. Nothing was changed." >&2; exit 1; }
+owned /etc/systemd/system/billboard-kiosk-watchdog.timer '^Unit=billboard-kiosk-watchdog\.service$' || { echo "Unrecognized unit at /etc/systemd/system/billboard-kiosk-watchdog.timer. Nothing was changed." >&2; exit 1; }
 
-# A service-only installation has no kiosk unit. Leave the program in place
-# if systemd cannot stop either service so the operator can retry.
-for unit in billboard-kiosk.service billboard.service; do
+# A service-only installation has no kiosk or watchdog units. Leave the program in place
+# if systemd cannot stop a service, so the operator can retry.
+for unit in billboard-kiosk-watchdog.timer billboard-kiosk-watchdog.service billboard-kiosk.service billboard.service; do
   file=/etc/systemd/system/$unit
   [ -e "$file" ] || continue
   systemctl stop "$unit"
@@ -32,6 +38,8 @@ if [ -f "$marker" ]; then
 fi
 
 root=/opt/billboard
+# The watchdog's state dies with the reboot the operator is told to do anyway.
+rm -rf /run/billboard
 for link in "$root/current" "$root/current.new"; do
   if [ -L "$link" ]; then rm -f "$link"; fi
 done

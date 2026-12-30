@@ -113,12 +113,21 @@ To restore, stop the service, move the current `/var/lib/billboard` aside, then 
 
 ## If something is wrong
 
+First run the read-only report; it covers most of the table below and prints no passwords or keys:
+
+```bash
+sudo /opt/billboard/current/diagnose.sh
+```
+
 | Look at | Command |
 | --- | --- |
 | Is it running? | `systemctl status billboard billboard-kiosk` |
 | Service messages | `journalctl -u billboard -e` |
 | Screen messages | `journalctl -u billboard-kiosk -e` (Chrome's D-Bus errors are harmless) |
 | Restart the screen | `sudo systemctl restart billboard-kiosk` |
+| Watchdog messages | `journalctl -u billboard-kiosk-watchdog -e` |
+
+If the browser on the TV freezes, the watchdog (a small check every 30 seconds) restarts the kiosk by itself, at most three times in ten minutes. If that doesn't help, it says so in its journal and keeps trying at that pace. The Player keeps the local service posted every few seconds, so a quiet central server, a long static slide, a slowly downloading new presentation or a just-restarted service never triggers it. Going back to a release from before the watchdog with `activate.sh` or `update.sh` removes its units. If you run such a release's own `install.sh` instead, the units stay but do nothing.
 
 Settings are in `/etc/billboard/billboard.env`. If you can't sign in at the NUC's own keyboard, press Ctrl+Alt+F2 for a text login.
 
@@ -126,7 +135,35 @@ Settings are in `/etc/billboard/billboard.env`. If you can't sign in at the NUC'
 
 - `billboard.service` runs as its own user, can write only to `/var/lib/billboard`, and restarts after a crash.
 - `billboard-kiosk.service` runs `cage` and Chrome as a second user, on the first screen terminal. Chrome keeps its security sandbox. It restarts after a crash too.
+- The kiosk session holds a systemd idle and sleep inhibitor for exactly as long as Chrome runs, so the computer does not idle the display away; stopping or uninstalling the kiosk releases it. If the session is not allowed to block sleep, the kiosk says so in its journal and plays anyway.
+- The pointer is hidden during playback: the Player page turns off pointer events for the slides, which need no mouse. Studio still shows its own cursor while editing.
+- `billboard-kiosk-watchdog.timer` checks every 30 seconds that the Player is still answering the local service, and restarts the kiosk if it is not (bounded, with the reason in the journal).
 - The Player loads all slides first, so it keeps playing if the service stops.
+
+## Outside the installer's control
+
+Some things can only be set by hand, in firmware or on the TV. Check them once, when the kiosk is set up:
+
+- **The computer turns on after a power cut.** In the BIOS/UEFI, set power restoration to "on" (sometimes called AC Recovery or After Power Loss).
+- **The disk unlocks without anyone typing.** Full-disk encryption needs a password at boot, which nobody is there to type. Install Ubuntu without it on an unattended kiosk.
+- **The TV input stays on the right connector**, and its own sleep timer, energy saving and automatic power-off are off.
+- Ubuntu's own sleep settings, if any desktop leftovers remain. A server install has none.
+
+`diagnose.sh` shows the state of some of these, but cannot change any of them.
+
+## Field test checklist
+
+Run through this on a real kiosk before putting it in a store. Record what was tested, on what, and for how long; keep simulated results (scripts and containers) separate from physical ones.
+
+| Check | Result |
+| --- | --- |
+| Cold boot with no keyboard, mouse or network: the published presentation appears on its own | |
+| Ubuntu version, computer model, TV model | |
+| A static slide overnight, past every idle timeout: the TV stays lit and playback continues | |
+| Recovery after AC power is restored (note any firmware or TV settings it needed) | |
+| Killing Chrome, cage or the service by hand: each comes back within seconds | |
+| A new publish changes the screen, and stopping the kiosk clears its sleep inhibitor (`systemd-inhibit --list`) | |
+| Uninstall on Server and Desktop: the previous startup target returns after a reboot, and presentations and pairing survive | |
 
 ## Uninstall
 

@@ -73,6 +73,7 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, downl
   // Behind a reverse proxy on the same machine or private network, use the visitor's real address.
   const app = await buildBase({ fontsDir, web, trustProxy: 'loopback, linklocal, uniquelocal', bodyLimit: SMALL_BODY });
   app.addHook('onClose', () => accounts.close());
+  app.get('/api/health', async () => ({ ok: true }));
   const installer = downloadsDir ? await addDownloadRoutes(app, downloadsDir) : false;
   app.decorateRequest('customerId', '');
   app.decorateRequest('whileWorking', null);

@@ -52,6 +52,7 @@ The owner asked for the full path early, so 1.2 and the core of M2 and M3 were b
   - [ ] An H.264 background video plays smoothly, also with several slides.
   - [ ] Publishing through SSH changes the screen.
   - [ ] `--replace-desktop` works, if the NUC has Ubuntu Desktop.
+- [ ] **4.4 Installer polish for unattended kiosks.** Session sleep inhibitor, hidden pointer, bounded Player watchdog, `diagnose.sh`, operator docs and unit ownership checks for the new units. The code and simulated tests are done; the physical checks remain in the checklist in `docs/NUC.md`.
 
 **The MVP is complete here.**
 
