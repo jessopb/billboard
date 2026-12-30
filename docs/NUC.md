@@ -9,7 +9,40 @@ The NUC runs one local service (Studio, Player and API on port 3000) and shows t
 - Internet during installation only.
 - In the computer's BIOS, set it to turn on by itself after a power cut. On the TV, turn off sleep timers and automatic power-off.
 
-## Install
+## Install from your central server
+
+If you run a [central server](CENTRAL.md) that [offers the kiosk software](CENTRAL.md#offer-the-kiosk-software), the NUC can get everything from there. In Studio, open **Screens > Download Kiosk**, and run the command it shows on the NUC:
+
+```bash
+curl -fsSL https://billboard.example.com/downloads/install.sh | sudo bash -s -- https://billboard.example.com
+sudo reboot
+```
+
+It checks the release's signature, installs the service and the Player, and links them to that server. The TV then shows a code to enter under **Screens**. On Ubuntu Desktop it stops and explains how to continue.
+
+**The first installation trusts the server.** The command runs a script from it as root, and that script brings the key that releases are checked with. HTTPS makes sure it is really your server. From then on the kiosk keeps that key in `/etc/billboard/release-key.pem`, and its own `update.sh` refuses releases signed with any other, whatever the server says. Running the command from Studio again trusts the server's script again, so use `update.sh` for updates.
+
+To check the script before running it, compare it with the one in the image. Get the first line's result on the server itself, through SSH, and not from the website:
+
+```bash
+docker compose exec billboard sha256sum /app/downloads/install.sh         # on the server, in deploy/server
+curl -fsSO https://billboard.example.com/downloads/install.sh             # on the NUC
+sha256sum install.sh                                                      # must show the same
+sudo bash install.sh https://billboard.example.com
+```
+
+It is safe to run again, for example after losing the connection halfway. Settings and the link to the server are kept.
+
+To install by hand instead, download the release, its checksum and signature from the same place. If you got `release-key.pem` from a kiosk you already trust (`/etc/billboard/release-key.pem`), check the release before you copy it:
+
+```bash
+openssl pkeyutl -verify -pubin -inkey release-key.pem -rawin -in billboard-linux-x64.sha256 -sigfile billboard-linux-x64.sha256.sig
+sha256sum -c billboard-linux-x64.sha256
+```
+
+Then continue with step 2 below.
+
+## Install without a central server
 
 1. On your development computer, make the release. It contains everything, including Node:
 
@@ -51,7 +84,13 @@ Don't put a reverse proxy in front of the NUC, or make it listen on the network,
 
 ## Update and roll back
 
-Copy a new release over and run its `install.sh`. If the new version doesn't start, the installer goes back to the previous one. The screen goes blank for a few seconds during an update.
+On a kiosk installed from a central server, after updating the server:
+
+```bash
+sudo /opt/billboard/current/update.sh
+```
+
+Otherwise, copy a new release over and run its `install.sh`. Either way, if the new version doesn't start, the installer goes back to the previous one. The screen goes blank for a few seconds during an update.
 
 ```bash
 /opt/billboard/current/activate.sh                 # list installed versions

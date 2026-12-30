@@ -4,7 +4,13 @@ Local-first digital signage: design slides in a browser and loop them fullscreen
 
 You can design slides, upload images and background videos, publish, and watch the result loop in the Player. Presentations can be exported and imported as ZIP files. To put it on a store TV, see `docs/NUC.md`. To manage screens from one server with logins, see `docs/CENTRAL.md`.
 
-## Run it
+## Install on a store TV
+
+If your central server offers the kiosk installer, sign in to Studio and open **Screens → Download Kiosk**. Run the displayed command on your Ubuntu kiosk and reboot it. Then enter the code shown on the TV under **Screens** in Studio.
+
+See the [kiosk installation guide](docs/NUC.md) for prerequisites, security details, and manual installation.
+
+## Run locally for development
 
 Needs Node 24 or newer.
 
@@ -32,7 +38,7 @@ Press **Publish** in Studio and the Player picks up the change within a few seco
 | `npm run test:e2e` | Builds the production version and tests it in a real browser; uses its own ports and data |
 | `npm run build` | Builds the production version into `dist/` |
 | `BILLBOARD_DATA_DIR=data/local npm start` | Runs `dist/`: Studio, Player and API together on http://localhost:3000 |
-| `npm run package` | Packs a release for a store NUC into `release/` |
+| `npm run package` | Packs a release for a store NUC into `release/`. A central server can also [offer it for download](docs/CENTRAL.md#offer-the-kiosk-software) |
 
 ## Settings
 

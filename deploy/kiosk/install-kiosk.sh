@@ -7,9 +7,10 @@ set -euo pipefail
 
 if [ "$(systemctl get-default)" = graphical.target ] && systemctl cat display-manager >/dev/null 2>&1; then
   if [ "${1:-}" != --replace-desktop ]; then
-    cat >&2 <<'TEXT'
+    cat >&2 <<TEXT
 This computer starts a desktop, which would compete with the Player for the screen.
-To start the Player instead of the desktop, run: sudo ./install-kiosk.sh --replace-desktop
+To start the Player instead of the desktop, run:
+  sudo $(readlink -f "$0") --replace-desktop
 Nothing is uninstalled. To get the desktop back later:
   sudo systemctl disable --now billboard-kiosk
   sudo systemctl set-default graphical.target && sudo reboot

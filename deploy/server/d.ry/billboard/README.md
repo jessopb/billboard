@@ -16,6 +16,8 @@ make open       # sign in
 
 You also need Node on this computer.
 
+`make config` also makes a key that signs the kiosk software Studio offers under **Screens > Download Kiosk**. Keep a private backup of the settings file: [kiosks refuse updates signed with another key](../../../../docs/CENTRAL.md#offer-the-kiosk-software). To add the key to an existing instance, run `node ../../release-key.mjs .env_<context>_<instance>` and `make install`.
+
 To update, pull the new code and run `make install` again. Logins and slides are kept. Back up first if the update changes the database; [the central server guide](../../../../docs/CENTRAL.md#update) says which ones do.
 
 ## The administrator

@@ -5,6 +5,10 @@ services:
     build:
       context: ../..
       dockerfile: deploy/server/Dockerfile
+      args:
+        BILLBOARD_RELEASE_PUBLIC_KEY: ${BILLBOARD_RELEASE_PUBLIC_KEY:-}
+      secrets:
+        - billboard_release_key
     init: true
     restart: unless-stopped
     environment:
@@ -23,3 +27,8 @@ services:
     security_opt: ["no-new-privileges:true"]
 volumes:
   data:
+
+# Only used while building, to sign the kiosk software. The service never gets it.
+secrets:
+  billboard_release_key:
+    environment: BILLBOARD_RELEASE_KEY
