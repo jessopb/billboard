@@ -104,8 +104,8 @@ export const deviceSchema = z.object({
   error: z.string().nullable(),
 });
 
-/** `codes` tells whether screens can also be added with a code. */
-export const screensSchema = z.object({ screens: z.array(deviceSchema), codes: z.boolean() });
+/** `codes` tells whether screens can also be added with a code, and `installer` whether the server offers the kiosk software. */
+export const screensSchema = z.object({ screens: z.array(deviceSchema), codes: z.boolean(), installer: z.boolean() });
 /** Suspended and cancelled customers can't sign in or publish. Their screens keep playing what they have. */
 export const customerStatusSchema = z.enum(['active', 'suspended', 'cancelled']);
 /** What a customer pays for. Without a number there is no limit. `renewsOn` is a reminder only. */

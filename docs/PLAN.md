@@ -76,6 +76,8 @@ Guide in `docs/CENTRAL.md`. Tested on one computer; not yet deployed anywhere.
 ## M7. Production packaging
 
 - [x] **7.1 Container for the central service**, with install, update, backup and restore steps in `docs/CENTRAL.md`. Verified on this computer, including restoring a backup.
+- [x] **7.1b Kiosk software from the server.** The server's build packs and signs it, and **Screens > Download Kiosk** shows one command that installs it. Guide in `docs/NUC.md`.
+  - Not yet checked: a real NUC with a TV, and a real HTTPS address.
 - [ ] **7.2 First real deployment**, behind HTTPS. Needs the owner's go-ahead and a domain.
 - [ ] **7.3 The whole path on real hardware:** edit, publish, download, play offline.
 

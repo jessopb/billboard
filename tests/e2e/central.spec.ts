@@ -21,8 +21,20 @@ test('sign in, add a kiosk, publish to it, and survive being signed out', async 
   await expect(note).toContainText('Add this screen at localhost:3112', { timeout: 15_000 });
   const code = await note.locator('b').textContent();
 
+  // The tested build is not signed, so the server offers no kiosk software until told otherwise.
   await button(page, 'Screens').click();
   const screens = page.getByRole('dialog', { name: 'Screens' });
+  await expect(screens.getByLabel('Code shown on the screen')).toBeVisible();
+  await expect(screens.getByText('Download Kiosk')).toHaveCount(0);
+  await page.route('**/api/devices', async (route) => {
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { ...(await response.json()), installer: true } });
+  });
+  await button(page, 'Close').click();
+  await button(page, 'Screens').click();
+  await screens.getByText('Download Kiosk').click();
+  await expect(screens.getByLabel('Install command')).toHaveText(`curl -fsSL ${CENTRAL}/downloads/install.sh | sudo bash -s -- ${CENTRAL}`);
+  await page.unroute('**/api/devices');
   await screens.getByLabel('Code shown on the screen').fill(code!);
   await screens.getByRole('form', { name: 'Add with a code' }).getByLabel('Name').fill('Front window');
   await button(page, 'Add screen').click();

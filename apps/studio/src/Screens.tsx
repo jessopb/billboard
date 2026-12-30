@@ -103,6 +103,23 @@ export function Screens({ onClose }: { onClose(): void }) {
             <pre>{`BILLBOARD_SERVER=${location.origin}\nBILLBOARD_SETUP_KEY=${prepared.setupKey}`}</pre>
           </div>
         )}
+        {list?.installer && (
+          <details>
+            <summary>Download Kiosk</summary>
+            <div className="setup">
+              <p>On a 64-bit Intel or AMD computer with Ubuntu Server, connected to the TV and the internet, run:</p>
+              <pre aria-label="Install command">{`curl -fsSL ${location.origin}/downloads/install.sh | sudo bash -s -- ${location.origin}`}</pre>
+              <p>
+                Then restart it with <code>sudo reboot</code>. {list.codes ? 'The TV shows a code. Enter it above to add the screen.' : 'To add the screen, get a setup key above.'}
+              </p>
+              <p>To update a kiosk later, run <code>sudo /opt/billboard/current/update.sh</code> on it.</p>
+              <p>
+                To install by hand: <a href="/downloads/billboard-linux-x64.tar.gz">download the release</a>, its <a href="/downloads/billboard-linux-x64.sha256" download>checksum</a> and
+                the checksum’s <a href="/downloads/billboard-linux-x64.sha256.sig" download>signature</a>.
+              </p>
+            </div>
+          </details>
+        )}
       </div>
     </dialog>
   );

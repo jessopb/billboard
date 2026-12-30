@@ -60,6 +60,9 @@ Status: **proposed** (not yet used in code), **accepted**, or **superseded**.
 | 52 | Lowering a limit never deletes anything or stops a screen. Drafts can always be saved | The customer decides what to delete, and nobody loses work over an invoice | accepted |
 | 53 | Unused uploads are deleted when the customer asks, not automatically | Undo, and slides that aren't saved yet, may still need them. The last hour's uploads are always kept | accepted |
 | 54 | Space on the disk is held for the most a request could add, before it is received. A customer can send four things at once | One customer could otherwise fill the disk or the memory for everyone. An import holds 1 GB, so on a small disk only one may fit at a time | accepted |
+| 55 | The central server's build also packs the kiosk software, and anyone may download it | A new kiosk has no login, and there is nothing private in it. Downloads are limited per visitor | accepted |
+| 56 | Kiosk releases are signed with an Ed25519 key that only the build has. A kiosk trusts the key from its first installation from then on | Someone who breaks into the running server can't push software to existing kiosks. The first installation has to trust the server's HTTPS address. Without a key the server offers nothing | accepted |
+| 57 | Kiosks update when someone runs a command, not by themselves | A bad release can't take down every screen at once. A signed older release is accepted, so that a server can be rolled back | accepted |
 
 ### Consequences to watch
 

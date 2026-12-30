@@ -7,6 +7,7 @@ import { addFileRoutes, addPresentationRoutes, buildBase, MAX_JSON_BYTES, prepar
 import { exportBundle } from './bundle.ts';
 import { Allowance, DiskSpace, Turns } from './allowance.ts';
 import { removeUnused } from './cleanup.ts';
+import { addDownloadRoutes } from './downloads.ts';
 import { InputError } from './errors.ts';
 import { MB, usedBytes } from './files.ts';
 import { BUNDLE_LIMITS } from './limits.ts';
@@ -39,6 +40,8 @@ export interface CentralOptions {
   sampleDir: string;
   fontsDir: string;
   web?: WebOptions;
+  /** The kiosk software to offer, if the build signed any. */
+  downloadsDir?: string;
   /** Turn off when every screen is prepared with a setup key. Unknown devices then get nothing. */
   pairingCodes?: boolean;
   /** Free disk space to keep. Without it, one customer could stop the service for all of them. */
@@ -56,7 +59,7 @@ const deviceToken = (request: FastifyRequest) => {
 };
 
 /** The central service: the same Studio for several customers, plus the screens that follow them. */
-export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairingCodes = true, reserveBytes = 2048 * MB }: CentralOptions) {
+export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, downloadsDir, pairingCodes = true, reserveBytes = 2048 * MB }: CentralOptions) {
   const accounts = new Accounts(dataDir);
   for (const { id } of accounts.customers()) await prepareDataDir(accounts.dataDirOf(id), sampleDir);
   const codes = new PairingCodes();
@@ -70,6 +73,7 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
   // Behind a reverse proxy on the same machine or private network, use the visitor's real address.
   const app = await buildBase({ fontsDir, web, trustProxy: 'loopback, linklocal, uniquelocal', bodyLimit: SMALL_BODY });
   app.addHook('onClose', () => accounts.close());
+  const installer = downloadsDir ? await addDownloadRoutes(app, downloadsDir) : false;
   app.decorateRequest('customerId', '');
   app.decorateRequest('whileWorking', null);
   app.addHook('onRequest', async (request) => {
@@ -211,7 +215,7 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, pairi
     addPresentationRoutes(scope, fontsDir);
     scope.get('/api/active', async (request) => ({ manifest: await readActive(request.dataDir), filesBase: filesBase(request) }));
 
-    scope.get('/api/devices', async (request): Promise<Screens> => ({ screens: await screensOf(request.customerId), codes: pairingCodes }));
+    scope.get('/api/devices', async (request): Promise<Screens> => ({ screens: await screensOf(request.customerId), codes: pairingCodes, installer }));
     const usageOf = async (request: FastifyRequest): Promise<Usage> => {
       const { plan, maxScreens, maxBytes } = accounts.customer(request.customerId);
       return { plan, maxScreens, maxBytes, screens: accounts.screenCount(request.customerId), bytes: await usedBytes(request.dataDir) };

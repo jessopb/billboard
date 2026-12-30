@@ -9,6 +9,7 @@ config-hook:
 	@${BIN}/reconfigure ${ENV_FILE} BILLBOARD_INSTANCE=$${instance:-default}
 	@${BIN}/reconfigure_ask_validate_regex ${ENV_FILE} BILLBOARD_PAIRING_CODES "Let new screens show a pairing code? Enter on, or off if you prepare every screen with a setup key" on "^(on|off)$$"
 	@echo ""
+	@node ../../release-key.mjs ${ENV_FILE}
 	@node initial-account.mjs configure ${ENV_FILE} ${BIN}
 	@echo ""
 

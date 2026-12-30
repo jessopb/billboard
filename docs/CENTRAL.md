@@ -49,6 +49,24 @@ Point the proxy at `127.0.0.1:3000`. It must:
 
 If the proxy itself runs in Docker, connect both to one Docker network instead and use port 3000 of the `billboard` service.
 
+### Offer the kiosk software
+
+The server can offer new kiosks everything they need, so you can set one up with a single command. For that it needs a key to sign the software with. Make one, then build again. In `deploy/server`:
+
+```bash
+node release-key.mjs .env
+docker compose up -d --build
+```
+
+Without Node on the server, use `docker run --rm -u "$(id -u):$(id -g)" -v "$PWD":/work -w /work node:24-slim node release-key.mjs .env`. Under d.rymcg.tech, `make config` makes the key, and `make install` builds with it.
+
+**Screens > Download Kiosk** in Studio then shows the command. The software matches the server's own version. Kiosks don't update by themselves; see [Update and roll back](NUC.md#update-and-roll-back).
+
+- **Keep a private backup of both `BILLBOARD_RELEASE_` settings.** A kiosk remembers the key from its first installation and refuses updates signed with another one. If you lose the key, make a new one, and on every kiosk remove `/etc/billboard/release-key.pem` and run the command from Studio again.
+- **The key is only used while building.** It is not in the image, and the running service never has it. Someone who breaks into the service can't sign an update for existing kiosks. A new kiosk has to trust the server the first time.
+- **Anyone can download the software** without signing in. It contains no settings, logins or slides.
+- Without a key, or when building on an ARM computer, the server works as usual but offers no downloads.
+
 ## Customers and administrators
 
 There is no public sign-up. Add people from the server, with these commands or with [`make`](../deploy/server/d.ry/billboard/README.md#other-commands) under d.rymcg.tech; you are asked for a password of at least 10 characters:
@@ -99,7 +117,7 @@ Choose a customer to set their plan: its name, how many screens and how much sto
 
 ## Add a screen
 
-There are two ways to link a kiosk to a customer. Install it first, as described in [NUC.md](NUC.md).
+There are two ways to link a kiosk to a customer. Install it first, as described in [NUC.md](NUC.md). One installed with the command from **Screens > Download Kiosk** already knows the server and shows a code.
 
 **With a setup key**, when you prepare the kiosk yourself:
 
