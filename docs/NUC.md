@@ -127,4 +127,18 @@ Settings are in `/etc/billboard/billboard.env`. If you can't sign in at the NUC'
 - `billboard.service` runs as its own user, can write only to `/var/lib/billboard`, and restarts after a crash.
 - `billboard-kiosk.service` runs `cage` and Chrome as a second user, on the first screen terminal. Chrome keeps its security sandbox. It restarts after a crash too.
 - The Player loads all slides first, so it keeps playing if the service stops.
-- `sudo ./uninstall.sh` removes the program and keeps the presentations.
+
+## Uninstall
+
+Run these commands on the kiosk, over SSH or from a text login (Ctrl+Alt+F2). If installation stopped before the current release was linked, run `sudo ./uninstall.sh` from the unpacked release instead.
+
+```bash
+sudo /opt/billboard/current/uninstall.sh
+sudo reboot
+```
+
+The uninstaller stops and disables both services, removes their unit files and installed releases, and restores desktop startup if this installer changed it. If stopping a service fails, fix the reported problem and run the uninstaller again.
+
+Older installations did not record the desktop change. **Only if this computer previously started a desktop** and you used `--replace-desktop` with an older installer, run `sudo systemctl set-default graphical.target` before rebooting.
+
+This keeps presentations and device credentials in `/var/lib/billboard`, settings and the trusted key in `/etc/billboard`, service accounts, group memberships, the browser profile, installed packages and Chrome’s APT configuration. Reinstalling can reuse the existing pairing. Before handing the computer to someone else, remove the screen in Studio and wipe the computer according to your organisation’s procedures.

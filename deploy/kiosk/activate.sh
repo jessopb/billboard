@@ -10,6 +10,7 @@ if [ $# = 0 ]; then
   exit 0
 fi
 [ "$(id -u)" = 0 ] || { echo "Run this with sudo." >&2; exit 1; }
+[[ $1 =~ ^[0-9][0-9A-Za-z.-]*$ ]] || { echo "Invalid release version." >&2; exit 1; }
 target=$root/releases/$1
 [ -x "$target/node" ] || { echo "Version $1 is not installed." >&2; exit 1; }
 previous=$(readlink -f $root/current 2>/dev/null || true)
@@ -38,18 +39,22 @@ healthy() {
   return 1
 }
 
-use "$target"
-if healthy; then
-  # Load the new Player too. This is the only moment the screen goes blank.
-  systemctl try-restart billboard-kiosk 2>/dev/null || true
-  echo "Billboard $1 is running."
-  exit 0
-fi
+# Keep errexit active inside use, including when systemd rejects a restart.
+rollback() {
+  trap - EXIT
+  echo "Billboard $1 did not start. Its last messages:" >&2
+  journalctl -u billboard -n 20 --no-pager >&2 || true
+  if [ -n "$previous" ] && [ "$previous" != "$target" ] && [ -d "$previous" ]; then
+    use "$previous"
+    echo "Went back to $(basename "$previous")." >&2
+  fi
+  exit 1
+}
 
-echo "Billboard $1 did not start. Its last messages:" >&2
-journalctl -u billboard -n 20 --no-pager >&2 || true
-if [ -n "$previous" ] && [ "$previous" != "$target" ] && [ -d "$previous" ]; then
-  use "$previous"
-  echo "Went back to $(basename "$previous")." >&2
-fi
-exit 1
+version=$1
+trap 'rollback "$version"' EXIT
+use "$target"
+healthy || exit 1
+trap - EXIT
+systemctl try-restart billboard-kiosk 2>/dev/null || true
+echo "Billboard $1 is running."

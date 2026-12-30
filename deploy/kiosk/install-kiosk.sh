@@ -5,7 +5,16 @@ set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Run this with sudo." >&2; exit 1; }
 [ -e /opt/billboard/current/kiosk.sh ] || { echo "Run install.sh first." >&2; exit 1; }
 
-if [ "$(systemctl get-default)" = graphical.target ] && systemctl cat display-manager >/dev/null 2>&1; then
+for file in /etc/systemd/system/billboard{,-kiosk}.service; do
+  if [ -L "$file" ] || { [ -e "$file" ] && ! grep -Eq '^ExecStart=(/usr/bin/cage -- )?/opt/billboard/current/' "$file"; }; then
+    echo "Unrecognized unit at $file. Nothing was changed." >&2
+    exit 1
+  fi
+done
+
+replaced_desktop=no
+default=$(systemctl get-default)
+if [ "$default" = graphical.target ] && systemctl cat display-manager >/dev/null 2>&1; then
   if [ "${1:-}" != --replace-desktop ]; then
     cat >&2 <<TEXT
 This computer starts a desktop, which would compete with the Player for the screen.
@@ -17,8 +26,6 @@ Nothing is uninstalled. To get the desktop back later:
 TEXT
     exit 1
   fi
-  systemctl set-default multi-user.target
-  echo "The desktop will no longer start by itself. Restart the computer when this finishes."
   replaced_desktop=yes
 fi
 
@@ -42,8 +49,11 @@ done
 install -m 644 /opt/billboard/current/billboard-kiosk.service /etc/systemd/system/billboard-kiosk.service
 systemctl daemon-reload
 systemctl enable billboard-kiosk
-if [ "${replaced_desktop:-}" = yes ]; then
-  echo "Done. Restart now with: sudo reboot"
+if [ "$replaced_desktop" = yes ]; then
+  # Record the change across upgrades. Leave the desktop alone until setup succeeds.
+  touch /etc/billboard/restore-desktop
+  systemctl set-default multi-user.target
+  echo "The desktop will no longer start by itself. Restart now with: sudo reboot"
 else
   systemctl restart billboard-kiosk
   echo "Done. The Player should appear on the screen within a few seconds."
