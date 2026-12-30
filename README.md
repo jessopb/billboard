@@ -36,6 +36,7 @@ Press **Publish** in Studio and the Player picks up the change within a few seco
 | `npm test` | Runs the unit and API tests |
 | `npx playwright install chromium` | One-time browser download for the next command |
 | `npm run test:e2e` | Builds the production version and tests it in a real browser; uses its own ports and data |
+| `npm run test:vm` | [Run the signed kiosk installer in a disposable Ubuntu VM](docs/VM.md) on Linux with KVM |
 | `npm run build` | Builds the production version into `dist/` |
 | `BILLBOARD_DATA_DIR=data/local npm start` | Runs `dist/`: Studio, Player and API together on http://localhost:3000 |
 | `npm run package` | Packs a release for a store NUC into `release/`. A central server can also [offer it for download](docs/CENTRAL.md#offer-the-kiosk-software) |

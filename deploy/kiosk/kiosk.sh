@@ -13,10 +13,22 @@ done
 # After a power cut Chrome believes its profile is still in use.
 rm -f "$profile"/Singleton*
 
-# BILLBOARD_CHROME_FLAGS is split into words on purpose.
-# shellcheck disable=SC2086
-exec google-chrome-stable \
+args=(google-chrome-stable \
   --kiosk --ozone-platform=wayland --user-data-dir="$profile" \
   --no-first-run --no-default-browser-check --noerrdialogs --hide-crash-restore-bubble \
-  --disable-features=Translate --password-store=basic --disable-pinch --overscroll-history-navigation=0 \
-  ${BILLBOARD_CHROME_FLAGS:-} "$url/player/?screen"
+  --disable-features=Translate --password-store=basic --disable-pinch --overscroll-history-navigation=0)
+# BILLBOARD_CHROME_FLAGS is split into words on purpose.
+# shellcheck disable=SC2206
+args+=(${BILLBOARD_CHROME_FLAGS:-})
+args+=("$url/player/?screen")
+
+# Hold an idle and sleep inhibitor for exactly as long as Chrome runs: it dies with the kiosk
+# session, so stopping the kiosk or uninstalling releases it. Some sessions are not allowed to
+# block sleep; playback must go on without the inhibitor rather than not at all.
+inhibit=(systemd-inhibit --what=idle:sleep --mode=block --who=Billboard --why=Billboard-kiosk-playback)
+if "${inhibit[@]}" true 2>/dev/null; then
+  exec "${inhibit[@]}" "${args[@]}"
+else
+  echo "This session could not block system sleep, so the computer's own settings decide." >&2
+  exec "${args[@]}"
+fi

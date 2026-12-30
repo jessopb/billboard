@@ -5,12 +5,18 @@ set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Run this with sudo." >&2; exit 1; }
 [ -e /opt/billboard/current/kiosk.sh ] || { echo "Run install.sh first." >&2; exit 1; }
 
+# A unit we own, with the ExecStart it must have. Absent is fine; anything else is not.
+owned() {
+  [ -L "$1" ] && return 1
+  [ -e "$1" ] || return 0
+  grep -Eq "$2" "$1"
+}
 for file in /etc/systemd/system/billboard{,-kiosk}.service; do
-  if [ -L "$file" ] || { [ -e "$file" ] && ! grep -Eq '^ExecStart=(/usr/bin/cage -- )?/opt/billboard/current/' "$file"; }; then
-    echo "Unrecognized unit at $file. Nothing was changed." >&2
-    exit 1
-  fi
+  owned "$file" '^ExecStart=(/usr/bin/cage -- )?/opt/billboard/current/' || { echo "Unrecognized unit at $file. Nothing was changed." >&2; exit 1; }
 done
+# Installed with the kiosk, so a service-only installation has neither of these.
+owned /etc/systemd/system/billboard-kiosk-watchdog.service '^ExecStart=/opt/billboard/current/watchdog\.sh$' || { echo "Unrecognized unit at /etc/systemd/system/billboard-kiosk-watchdog.service. Nothing was changed." >&2; exit 1; }
+owned /etc/systemd/system/billboard-kiosk-watchdog.timer '^Unit=billboard-kiosk-watchdog\.service$' || { echo "Unrecognized unit at /etc/systemd/system/billboard-kiosk-watchdog.timer. Nothing was changed." >&2; exit 1; }
 
 replaced_desktop=no
 default=$(systemctl get-default)
@@ -47,14 +53,19 @@ for group in video render; do
 done
 
 install -m 644 /opt/billboard/current/billboard-kiosk.service /etc/systemd/system/billboard-kiosk.service
+# Restarts the kiosk if its browser freezes. The Player keeps the local service posted
+# every few seconds, so a quiet service means a stuck browser, not a quiet slide.
+install -m 644 /opt/billboard/current/billboard-kiosk-watchdog.service /etc/systemd/system/billboard-kiosk-watchdog.service
+install -m 644 /opt/billboard/current/billboard-kiosk-watchdog.timer /etc/systemd/system/billboard-kiosk-watchdog.timer
 systemctl daemon-reload
-systemctl enable billboard-kiosk
+systemctl enable billboard-kiosk billboard-kiosk-watchdog.timer
 if [ "$replaced_desktop" = yes ]; then
   # Record the change across upgrades. Leave the desktop alone until setup succeeds.
   touch /etc/billboard/restore-desktop
   systemctl set-default multi-user.target
   echo "The desktop will no longer start by itself. Restart now with: sudo reboot"
 else
+  systemctl start billboard-kiosk-watchdog.timer
   systemctl restart billboard-kiosk
   echo "Done. The Player should appear on the screen within a few seconds."
 fi

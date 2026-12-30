@@ -1,0 +1,33 @@
+[Unit]
+Description=Billboard Player, full screen on the TV
+# Not "Requires": if the service restarts, the Player keeps showing what it has loaded.
+Wants=billboard.service dbus.socket systemd-logind.service
+After=billboard.service dbus.socket systemd-logind.service systemd-user-sessions.service plymouth-quit-wait.service
+Conflicts=getty@tty1.service
+After=getty@tty1.service
+ConditionPathExists=/dev/tty0
+StartLimitIntervalSec=0
+
+[Service]
+User=billboard-kiosk
+# A login session gives this user the screen without extra privileges.
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+Environment=BILLBOARD_PORT=3000
+EnvironmentFile=-/etc/billboard/billboard.env
+# Only the service links the screen. This user and Chrome must never see the key.
+UnsetEnvironment=BILLBOARD_SETUP_KEY
+ExecStart=/usr/bin/cage -- /opt/billboard/current/kiosk.sh
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

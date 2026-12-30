@@ -31,9 +31,10 @@ systemctl status billboard billboard-kiosk          # is it running?
 /opt/billboard/current/activate.sh                  # list installed versions
 sudo /opt/billboard/current/activate.sh VERSION     # switch to one of them
 sudo /opt/billboard/current/update.sh                # update from the central server, if installed from there
+sudo /opt/billboard/current/diagnose.sh              # a read-only report: services, inhibitors, display, disk, pairing
 sudo /opt/billboard/current/uninstall.sh             # then reboot
 ```
 
-Uninstall restores desktop startup if this installer changed it. It keeps presentations, pairing, settings, service accounts, browser data, installed packages and Chrome’s APT configuration. See [Uninstall](../../docs/NUC.md#uninstall) for older installations.
+While it plays, the kiosk holds a sleep inhibitor so the display stays awake, hides the pointer, and a small watchdog restarts the browser if it freezes. Uninstall restores desktop startup if this installer changed it. It keeps presentations, pairing, settings, service accounts, browser data, installed packages and Chrome’s APT configuration. See [Uninstall](../../docs/NUC.md#uninstall) for older installations.
 
 The full guides are in the Billboard repository: [docs/NUC.md](../../docs/NUC.md) for installing, backups and problems, and [docs/CENTRAL.md](../../docs/CENTRAL.md#add-a-screen) for linking. These links only work there.

@@ -7,6 +7,9 @@
     <link rel="icon" href="data:," />
     <style>
       html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+      /* Slides are locked-down frames with a cursor of their own, so keep the pointer out of them
+         instead: nothing here needs a mouse, and the pointer stays hidden over the whole screen. */
+      .slide { pointer-events: none; }
       #pairing { position: fixed; z-index: 1; right: 2vw; bottom: 2vw; padding: 1vw 1.5vw; border-radius: 0.6vw; background: rgb(0 0 0 / 0.8); color: #fff; font: 1.3vw system-ui, sans-serif; }
       #pairing b { display: block; font: 700 3vw ui-monospace, monospace; letter-spacing: 0.1em; }
       #pairing:empty { display: none; }

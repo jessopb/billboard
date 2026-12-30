@@ -7,7 +7,7 @@ import path from 'node:path';
 /** What the app consists of. Anything else in dist/ stays out, such as downloads for kiosks. */
 const APP = ['server.js', 'central.js', 'package.json', 'shared', 'studio', 'player', 'fonts', 'font-licenses', 'sample', 'node_modules'];
 /** What installs it, by name. Any other file in deploy/kiosk could be someone's own, with their passwords in it. */
-export const INSTALLER = ['README.md', 'activate.sh', 'billboard-kiosk.service', 'billboard.env', 'billboard.service', 'install-kiosk.sh', 'install.sh', 'kiosk.sh', 'uninstall.sh', 'update.sh'];
+export const INSTALLER = ['README.md', 'activate.sh', 'billboard-kiosk-watchdog.service', 'billboard-kiosk-watchdog.timer', 'billboard-kiosk.service', 'billboard.env', 'billboard.service', 'diagnose.sh', 'install-kiosk.sh', 'install.sh', 'kiosk.sh', 'uninstall.sh', 'update.sh', 'watchdog.sh'];
 /** Settings, keys and data. None of these belong anywhere in the app. */
 const PRIVATE = /^\.|\.(?:env|pem|key|p12|pfx|der|db|sqlite)$|^passwords\.json/i;
 

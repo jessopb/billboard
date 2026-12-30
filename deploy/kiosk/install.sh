@@ -9,12 +9,18 @@ version=$(cat "$here/VERSION")
 [[ $version =~ ^[0-9][0-9A-Za-z.-]*$ ]] || { echo "Invalid release version." >&2; exit 1; }
 target=/opt/billboard/releases/$version
 
+# A unit we own, with the ExecStart it must have. Absent is fine; anything else is not.
+owned() {
+  [ -L "$1" ] && return 1
+  [ -e "$1" ] || return 0
+  grep -Eq "$2" "$1"
+}
 for file in /etc/systemd/system/billboard{,-kiosk}.service; do
-  if [ -L "$file" ] || { [ -e "$file" ] && ! grep -Eq '^ExecStart=(/usr/bin/cage -- )?/opt/billboard/current/' "$file"; }; then
-    echo "Unrecognized unit at $file. Nothing was changed." >&2
-    exit 1
-  fi
+  owned "$file" '^ExecStart=(/usr/bin/cage -- )?/opt/billboard/current/' || { echo "Unrecognized unit at $file. Nothing was changed." >&2; exit 1; }
 done
+# Installed with the kiosk, so a service-only installation has neither of these.
+owned /etc/systemd/system/billboard-kiosk-watchdog.service '^ExecStart=/opt/billboard/current/watchdog\.sh$' || { echo "Unrecognized unit at /etc/systemd/system/billboard-kiosk-watchdog.service. Nothing was changed." >&2; exit 1; }
+owned /etc/systemd/system/billboard-kiosk-watchdog.timer '^Unit=billboard-kiosk-watchdog\.service$' || { echo "Unrecognized unit at /etc/systemd/system/billboard-kiosk-watchdog.timer. Nothing was changed." >&2; exit 1; }
 
 # Never replace a directory belonging to something else.
 if [ -L "$target" ] || { [ -e "$target" ] && [ "$(cat "$target/VERSION" 2>/dev/null)" != "$version" ]; }; then

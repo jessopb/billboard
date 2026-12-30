@@ -55,6 +55,9 @@
       <p>Under <strong>Screens</strong>, enter a name and choose <strong>Get setup key</strong>. On the kiosk, edit <code>/etc/billboard/billboard.env</code> with sudo. Set the server and setup key using the two lines shown, replacing existing values. Keep the key private. Run <code>sudo systemctl restart billboard</code>.</p>
       <h3>Update the kiosk software</h3>
       <p>On a kiosk installed from the server, run <code>sudo /opt/billboard/current/update.sh</code>. This checks the release against the key saved at installation. Publishing slides does not update the software.</p>
+      <h3>Check a kiosk that misbehaves</h3>
+      <p>Run <code>sudo /opt/billboard/current/diagnose.sh</code> on it. This read-only report shows whether both services are running and enabled at startup, what is keeping the display awake, whether the local service and the central server answer, and whether the screen is linked. It prints no passwords or keys.</p>
+      <p>The kiosk restarts its browser by itself if it stops answering, at most three times in ten minutes. If the TV stays dark, run <code>sudo systemctl restart billboard-kiosk</code>, then look at <code>journalctl -u billboard -u billboard-kiosk -u billboard-kiosk-watchdog -e</code>. In the computer’s BIOS or TV settings, also check that the computer turns on after a power cut, the TV input is right, and the TV’s own sleep timer and energy saving are off — those are outside the installer’s control.</p>
     </section>
     <section id="deploy">
       <h2>Deploy with d.ry</h2>

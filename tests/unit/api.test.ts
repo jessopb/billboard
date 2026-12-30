@@ -56,11 +56,24 @@ test('serves Studio, the Player and the API together, on allowed hostnames only'
   expect((await get('/')).payload).toContain('Billboard Studio');
   expect((await get('/player/')).payload).toContain('Billboard Player');
   expect((await get('/player')).headers.location).toBe('/player/');
-  expect((await get('/api/health')).json()).toEqual({ ok: true });
+  expect((await get('/api/health')).json()).toEqual({ ok: true, playerLastSeenMs: null });
   expect((await get('/fonts/arimo-latin-wght-normal.woff2')).statusCode).toBe(200);
   await writeFile(`${dataDir}/secret`, 'x');
   expect((await get('/assets/../secret')).statusCode).not.toBe(200);
   expect((await get('/assets/%2e%2e/secret')).statusCode).not.toBe(200);
   for (const host of ['127.0.0.1:3000', '[::1]:3000', 'signs.example']) expect((await get('/api/project', host)).statusCode, host).toBe(200);
   for (const host of ['evil.example', 'localhost.evil.example', 'evil.example:3000']) expect((await get('/api/project', host)).statusCode, host).toBe(403);
+});
+
+test('the Player heartbeat shows up in the health check', async () => {
+  const app = await buildApp({ dataDir, sampleDir: 'fixtures/sample', fontsDir: 'packages/fonts/files' });
+  expect((await app.inject('/api/health')).json()).toEqual({ ok: true, playerLastSeenMs: null });
+  // A report that makes no sense is no sign of a working Player.
+  expect((await app.inject({ method: 'POST', url: '/api/playback', payload: {} })).statusCode).toBe(400);
+  expect((await app.inject('/api/health')).json().playerLastSeenMs).toBeNull();
+  const before = Date.now();
+  await app.inject({ method: 'POST', url: '/api/playback', payload: { playing: null, problem: null } });
+  const seen = (await app.inject('/api/health')).json().playerLastSeenMs;
+  expect(seen).toBeGreaterThanOrEqual(before);
+  expect(seen).toBeLessThanOrEqual(Date.now());
 });
