@@ -21,7 +21,8 @@ export function serverOptions(port: number, proxy: ServerOptions['proxy']) {
   };
 }
 
-const api = local(ports.api);
+/** Not as plain text: Vite would then change the host, and the API would take Studio for another website. */
+const api = { target: local(ports.api) };
 
 /**
  * Only for `npm run dev`, which can be opened to other devices on the network. Studio has no login,

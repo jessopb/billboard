@@ -105,10 +105,28 @@ test('upload → edit → publish → loop → offline → publish again', async
   await slide('001');
   expect(await centreColour(player)).toEqual([255, 0, 0]);
 
-  // Deleting a slide opens its neighbour.
-  page.on('dialog', (dialog) => dialog.accept());
+  // Deleting a slide opens its neighbour. It comes back in its place, with everything on it.
+  const names = () => page.getByRole('navigation', { name: 'Slides' }).getByRole('listitem').getByRole('button').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label')));
+  const had = [await names(), await layers.allTextContents()];
+  for (const undo of [() => button(page, 'Undo delete slide').click(), () => page.keyboard.press('Control+z')]) {
+    await button(page, 'Delete slide').click();
+    await expect(layers).toHaveCount(4);
+    await expect(button(page, 'Delete slide')).toBeDisabled();
+    await undo();
+    await expect(button(page, 'Undo delete slide')).toHaveCount(0);
+    await expect.poll(async () => [await names(), await layers.allTextContents()]).toEqual(had);
+    expect(await page.frameLocator('main iframe.gjs-frame').locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  }
+  // An edit made after deleting is undone first.
   await button(page, 'Delete slide').click();
+  await button(page, 'Add text').click();
+  await expect(layers).toHaveCount(5);
+  await button(page, 'Undo').click();
   await expect(layers).toHaveCount(4);
+  await button(page, 'Undo').click();
+  await expect.poll(names).toEqual(had[0]);
+  await button(page, 'Delete slide').click();
+  await button(page, 'Dismiss').click();
   await expect(button(page, 'Delete slide')).toBeDisabled();
 });
 

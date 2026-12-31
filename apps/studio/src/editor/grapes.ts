@@ -35,7 +35,7 @@ function copiesFrom({ engine, data }: EditorDocument): ElementCopy[] {
   return (pages[0]?.frames[0]?.component?.components ?? []).map(copy);
 }
 
-export function createGrapesEditor({ container, canvas, document, onState, onEdit, onKey }: EditorOptions): SlideEditor {
+export function createGrapesEditor({ container, canvas, document, onState, onEdit, onNothingToUndo, onKey }: EditorOptions): SlideEditor {
   if (document.engine !== ENGINE) throw new Error(`Unsupported editor document: ${document.engine}`);
 
   const editor = grapesjs.init({
@@ -309,6 +309,14 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
   editor.Keymaps.remove('core:paste');
   editor.Keymaps.add('slide:copy', '⌘+c, ctrl+c', () => void (clipboard = copySelected() ?? clipboard));
   editor.Keymaps.add('slide:paste', '⌘+v, ctrl+v', () => void (clipboard && addCopy(clipboard)));
+  const undo = () => {
+    finishLive();
+    if (editor.UndoManager.hasUndo()) editor.UndoManager.undo();
+    else onNothingToUndo();
+  };
+  // In place of GrapesJS's own. While typing, the browser undoes the words.
+  editor.Keymaps.remove('core:undo');
+  editor.Keymaps.add('slide:undo', '⌘+z, ctrl+z', () => !editor.getEditing() && undo(), { prevent: false });
   editor.Keymaps.add('slide:duplicate', '⌘+d, ctrl+d', duplicate, { prevent: true });
 
   const nudge = (dx: number, dy: number) => () => {
@@ -463,10 +471,7 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
 
     duplicate,
     remove: () => void selectedElement()?.remove(),
-    undo() {
-      finishLive();
-      editor.UndoManager.undo();
-    },
+    undo,
     redo() {
       finishLive();
       editor.UndoManager.redo();

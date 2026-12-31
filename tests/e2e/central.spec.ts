@@ -33,16 +33,24 @@ test('sign in, add a kiosk, publish to it, and survive being signed out', async 
   // The tested build is not signed, so the server offers no kiosk software until told otherwise.
   await button(page, 'Screens').click();
   const screens = page.getByRole('dialog', { name: 'Screens' });
+  await expect(screens).toContainText('You have no screens yet.');
+  await button(page, 'Add a screen').click();
   await expect(screens.getByLabel('Code shown on the screen')).toBeVisible();
-  await expect(screens.getByText('Download Kiosk')).toHaveCount(0);
+  await expect(screens.getByText('Set up a new kiosk computer')).toHaveCount(0);
   await page.route('**/api/devices', async (route) => {
     const response = await route.fetch();
     return route.fulfill({ response, json: { ...(await response.json()), installer: true } });
   });
   await button(page, 'Close').click();
   await button(page, 'Screens').click();
-  await screens.getByText('Download Kiosk').click();
-  await expect(screens.getByLabel('Install command')).toHaveText(`curl -fsSL ${CENTRAL}/downloads/install.sh | sudo bash -s -- ${CENTRAL}`);
+  await button(page, 'Add a screen').click();
+  await screens.getByText('Set up a new kiosk computer').click();
+  await expect(screens.getByLabel('Install command', { exact: true })).toHaveText(`curl -fsSL ${CENTRAL}/downloads/install.sh | sudo bash -s -- ${CENTRAL}`);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: CENTRAL });
+  await button(page, 'Copy install command').click();
+  await expect(button(page, 'Copy install command')).toHaveText('Copied');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`curl -fsSL ${CENTRAL}/downloads/install.sh | sudo bash -s -- ${CENTRAL}`);
+  await screens.screenshot({ path: 'test-results/add-screen.png' });
   await page.unroute('**/api/devices');
   await screens.getByLabel('Code shown on the screen').fill(code!);
   await screens.getByRole('form', { name: 'Add with a code' }).getByLabel('Name').fill('Front window');
@@ -90,9 +98,13 @@ test('sign in, add a kiosk, publish to it, and survive being signed out', async 
   await expect(screens.getByRole('listitem')).toContainText('Could not show it', { timeout: 25_000 });
   await kiosk.unroute('**/slides/*.html');
   await expect(screens.getByRole('listitem')).toContainText('Online, up to date', { timeout: 25_000 });
+  await button(page, 'Add a screen').click();
+  await screens.getByText('Prepare a kiosk without a code').click();
   await screens.getByRole('form', { name: 'Prepare a kiosk' }).getByLabel('Name').fill('Counter');
   await button(page, 'Get setup key').click();
   await expect(screens.getByRole('group', { name: 'Setup key for Counter' })).toContainText(/BILLBOARD_SERVER=http:\/\/localhost:3112\s+BILLBOARD_SETUP_KEY=[\w-]{32}/);
+  await button(page, 'Back to your screens').click();
+  await screens.screenshot({ path: 'test-results/screens.png' });
   await expect(screens.getByRole('listitem').filter({ hasText: 'Counter' })).toContainText('Waiting for its first start');
   await button(page, 'Close').click();
 

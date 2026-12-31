@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { ChevronDown, ChevronUp, Copy, Plus, Trash2, Video } from 'lucide-react';
+import { ChevronDown, ChevronUp, Copy, Plus, Trash2, Undo2, Video, X } from 'lucide-react';
 import type { CanvasSize, Slide, SlideContent } from '@billboard/schema';
 import { Thumbnail } from './Thumbnail.tsx';
 import { useReorder } from './useReorder.ts';
@@ -14,10 +14,15 @@ interface Props {
   onAdd(): void;
   onDuplicate(): void;
   onRemove(id: string): void;
+  /** The last deleted slide, while it can still come back. */
+  deleted?: string;
+  onRestore(): void;
+  /** Stops offering to bring deleted slides back. */
+  onForget(): void;
   onChange(slides: Slide[]): void;
 }
 
-export function Slides({ disabled, canvas, slides, contents, openId, onOpen, onAdd, onDuplicate, onRemove, onChange }: Props) {
+export function Slides({ disabled, canvas, slides, contents, openId, onOpen, onAdd, onDuplicate, onRemove, deleted, onRestore, onForget, onChange }: Props) {
   const list = useRef<HTMLOListElement>(null);
   const index = slides.findIndex((slide) => slide.id === openId);
   const place = (from: number, to: number) => {
@@ -56,6 +61,15 @@ export function Slides({ disabled, canvas, slides, contents, openId, onOpen, onA
           </li>
         ))}
       </ol>
+      <div className="deleted" aria-live="polite">
+        {deleted !== undefined && (
+          <>
+            <span title={deleted}>Slide deleted</span>
+            <button className="quiet" aria-label="Undo delete slide" onClick={onRestore}><Undo2 />Undo</button>
+            <button className="quiet icon" aria-label="Dismiss" title="Dismiss" onClick={onForget}><X /></button>
+          </>
+        )}
+      </div>
       <button className="add" disabled={disabled} onClick={onAdd}><Plus />Add slide</button>
     </nav>
   );

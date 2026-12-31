@@ -76,8 +76,8 @@ export function TopBar({ title, ready, busy, status, editor, username, ...on }: 
 
       <div className="group compact">
         {username && <button className="quiet" title="Screens" onClick={on.onScreens}><Tv /><span>Screens</span></button>}
-        <a className="button quiet" href="/player/" target="_blank" rel="noreferrer" title="Open the player in a new tab"><MonitorPlay /><span>Player</span></a>
-        <button className="quiet" title="Preview this slide" disabled={!ready} onClick={on.onPreview}><Play /><span>Preview</span></button>
+        <a className="button quiet" href="/player/" target="_blank" rel="noreferrer" title="See what is published, as your screens show it, in a new tab"><MonitorPlay /><span>View live</span></a>
+        <button className="quiet" title="Play all slides as they are now, before publishing" disabled={!ready} onClick={on.onPreview}><Play /><span>Preview</span></button>
       </div>
       <div className="group">
         <button disabled={busy || !ready} title="Save (Ctrl+S)" onClick={on.onSave}><Save />Save</button>

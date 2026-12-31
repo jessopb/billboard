@@ -1,4 +1,4 @@
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { unzipSync } from 'fflate';
@@ -149,6 +149,19 @@ test('accounts never see or change each other', async () => {
   expect(await read(`${ended}assets/private.png`)).toBe(404);
   await bob.call('DELETE', `/api/revisions/${revision}`);
   expect((await ann.call('GET', '/api/revisions')).json()).toHaveLength(1);
+});
+
+test('only the service itself can read the database, also one from before this', async () => {
+  const folder = path.join(dir, 'private');
+  const modes = async () => Promise.all((await readdir(folder)).filter((name) => name.startsWith('central.db')).map(async (name) => (await stat(path.join(folder, name))).mode & 0o777));
+  new Accounts(folder).close();
+  await chmod(path.join(folder, 'central.db'), 0o644);
+  const accounts = new Accounts(folder);
+  await accounts.createAdmin('boss', PASSWORD);
+  const found = await modes();
+  accounts.close();
+  expect(found.length).toBeGreaterThan(1);
+  expect(new Set(found)).toEqual(new Set([0o600]));
 });
 
 test('requests from other websites are refused, and slides opened directly are locked down', async () => {

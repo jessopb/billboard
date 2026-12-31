@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Brand, Device, Project, Slide, SlideContent, Template } from '@billboard/schema';
 import { buildSlideDocument } from '@billboard/renderer';
 import { exportBundle, filesBase, importBundle, loadDraft, loadProject, loadScreens, publish, saveProject, saveTemplate, signOut, uploadImage, uploadVideo } from './api.ts';
-import { createSlideEditor, type EditorState, type SlideEditor } from './editor/index.ts';
+import { createSlideEditor, type EditorDocument, type EditorState, type SlideEditor } from './editor/index.ts';
 import { Gallery } from './Gallery.tsx';
 import { Inspector } from './Inspector.tsx';
 import { goHome } from './leaving.ts';
-import { Preview } from './Preview.tsx';
+import { Preview, type PreviewSlide } from './Preview.tsx';
 import { reachOf } from './screenStatus.ts';
 import { Screens } from './Screens.tsx';
 import { Slides } from './Slides.tsx';
@@ -33,7 +33,9 @@ export function App({ username, onPassword = () => {} }: { username?: string; on
   const [devices, setDevices] = useState<Device[] | null>(null);
   /** Goes up to look at the screens again right away. */
   const [round, setRound] = useState(0);
-  const [preview, setPreview] = useState<{ html: string; videoUrl?: string } | null>(null);
+  const [preview, setPreview] = useState<{ slides: PreviewSlide[]; start: number } | null>(null);
+  /** Slides deleted since the presentation was opened, the last one at the end. */
+  const [deleted, setDeleted] = useState<{ slide: Slide; index: number; document: EditorDocument }[]>([]);
   const [contents, setContents] = useState<ReadonlyMap<string, SlideContent>>(new Map());
   const [screens, setScreens] = useState(false);
   const [history, setHistory] = useState(false);
@@ -41,13 +43,13 @@ export function App({ username, onPassword = () => {} }: { username?: string; on
   const [choosing, setChoosing] = useState(false);
   const openIndex = slides.findIndex((slide) => slide.id === openId);
   const openedSlide = slides[openIndex];
-  const videoUrl = openedSlide?.backgroundVideo;
   const container = useRef<HTMLDivElement>(null);
   const editor = useRef<SlideEditor | null>(null);
 
   const show = useCallback((loaded: Project) => {
     setTitle(loaded.title);
     setBrand(loaded.brand);
+    setDeleted([]);
     setSlides(loaded.slides);
     setOpenId(loaded.slides[0]!.id);
     setProject(loaded);
@@ -97,6 +99,7 @@ export function App({ username, onPassword = () => {} }: { username?: string; on
           edited();
           drawThumbnails();
         },
+        onNothingToUndo: () => restore.current(),
         onKey: (event) => keys.current(event),
       });
     } catch (error) {
@@ -202,8 +205,12 @@ export function App({ username, onPassword = () => {} }: { username?: string; on
 
   const openPreview = async () => {
     await editor.current?.finishEditing();
-    const slide = editor.current?.exportSlides().find(({ id }) => id === openId);
-    if (slide && project) setPreview({ html: buildSlideDocument(slide, project.canvas, openedSlide!, filesBase), videoUrl });
+    const exported = new Map(editor.current?.exportSlides().map((slide) => [slide.id, slide]));
+    if (!project || !exported.size) return;
+    setPreview({
+      start: Math.max(openIndex, 0),
+      slides: slides.map((slide) => ({ html: buildSlideDocument(exported.get(slide.id)!, project.canvas, slide, filesBase), durationMs: slide.durationMs, videoUrl: slide.backgroundVideo })),
+    });
   };
 
   const openSlide = (id: string) => {
@@ -242,13 +249,25 @@ export function App({ username, onPassword = () => {} }: { username?: string; on
     setSlides((all) => all.flatMap((slide) => (slide.id === openId ? [slide, { ...slide, id, name: `${slide.name} copy` }] : [slide])));
     setOpenId(id);
   };
-  const removeSlide = (id: string) => {
-    if (!confirm('Delete this slide? This cannot be undone.')) return;
+  const removeSlide = async (id: string) => {
+    await editor.current?.finishEditing();
     const index = slides.findIndex((slide) => slide.id === id);
     const rest = slides.filter((slide) => slide.id !== id);
+    const document = editor.current!.getSlide(id);
     openSlide(rest[Math.min(index, rest.length - 1)]!.id);
     editor.current!.removeSlide(id);
     setSlides(rest);
+    setDeleted((all) => [...all, { slide: slides[index]!, index, document }]);
+  };
+  // Also reached with Ctrl+Z, once the open slide has nothing to undo.
+  const restore = useRef(() => {});
+  restore.current = () => {
+    const last = deleted.at(-1);
+    if (!last) return;
+    const id = editor.current!.addSlide(last.document);
+    setSlides((all) => all.toSpliced(last.index, 0, { ...last.slide, id }));
+    setOpenId(id);
+    setDeleted(deleted.slice(0, -1));
   };
 
   const standing = (): Status => {
@@ -288,6 +307,9 @@ export function App({ username, onPassword = () => {} }: { username?: string; on
         onAdd={() => setChoosing(true)}
         onDuplicate={duplicateSlide}
         onRemove={removeSlide}
+        deleted={deleted.at(-1)?.slide.name}
+        onRestore={() => restore.current()}
+        onForget={() => setDeleted([])}
         onChange={(changed) => {
           setSlides(changed);
           edited();

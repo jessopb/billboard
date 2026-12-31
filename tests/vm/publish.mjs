@@ -11,7 +11,8 @@ try {
   await click('Sign in');
   await click('Screens');
   const screens = page.getByRole('dialog', { name: 'Screens' });
-  await expect(screens.getByText('Download Kiosk')).toBeVisible();
+  await click('Add a screen');
+  await expect(screens.getByText('Set up a new kiosk computer')).toBeVisible();
   await screens.getByLabel('Code shown on the screen').fill(process.env.VM_CODE);
   await screens.getByRole('form', { name: 'Add with a code' }).getByLabel('Name').fill('VM kiosk');
   await click('Add screen');

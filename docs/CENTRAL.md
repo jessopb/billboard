@@ -21,7 +21,7 @@ BILLBOARD_SERVER=https://billboard.example.com npm run dev
 ```
 
 1. Open http://localhost:3000/player/?screen. It shows a code.
-2. Sign in to Studio **on the server**, open **Screens** and enter the code.
+2. Sign in to Studio **on the server**, open **Screens > Add a screen** and enter the code.
 
 What you publish on the server now appears in this Player. Publishing in the local Studio is refused while it is linked.
 
@@ -68,7 +68,7 @@ docker compose up -d --build
 
 Without Node on the server, use `docker run --rm -u "$(id -u):$(id -g)" -v "$PWD":/work -w /work node:24-slim node release-key.mjs .env`. Under d.rymcg.tech, `make config` makes the key, and `make install` builds with it.
 
-**Screens > Download Kiosk** in Studio then shows the command. The software matches the server's own version. Kiosks don't update by themselves; see [Update and roll back](NUC.md#update-and-roll-back).
+**Screens > Add a screen > Set up a new kiosk computer** in Studio then shows the command. The software matches the server's own version. Kiosks don't update by themselves; see [Update and roll back](NUC.md#update-and-roll-back).
 
 - **Keep a private backup of both `BILLBOARD_RELEASE_` settings.** A kiosk remembers the key from its first installation and refuses updates signed with another one. If you lose the key, make a new one, and on every kiosk remove `/etc/billboard/release-key.pem` and run the command from Studio again.
 - **The key is only used while building.** It is not in the image, and the running service never has it. Someone who breaks into the service can't sign an update for existing kiosks. A new kiosk has to trust the server the first time.
@@ -95,7 +95,7 @@ docker compose exec billboard node /app/central.js log                 # the las
 | Add and remove screens | no | their own only | no |
 | Fetch what is published | no | their own only | its customer's active version only |
 
-Administrators can't open a customer's slides through the website. Whoever can use the server itself, or its backups, still can.
+Administrators can't open a customer's slides with their own login. **Reset password** shows them a temporary password, though, and whoever has that can sign in as the customer. The reset is in the log, and the customer notices, as their own password stops working. Whoever can use the server itself, or its backups, still can.
 
 An administrator is always a separate login; a customer can't become one.
 
@@ -125,11 +125,11 @@ Choose a customer to set their plan: its name, how many screens and how much sto
 
 ## Add a screen
 
-There are two ways to link a kiosk to a customer. Install it first, as described in [NUC.md](NUC.md). One installed with the command from **Screens > Download Kiosk** already knows the server and shows a code.
+There are two ways to link a kiosk to a customer. Install it first, as described in [NUC.md](NUC.md). One installed with the command from **Screens > Add a screen > Set up a new kiosk computer** already knows the server and shows a code.
 
 **With a setup key**, when you prepare the kiosk yourself:
 
-1. In Studio on the server, open **Screens**, enter a name and choose **Get setup key**.
+1. In Studio on the server, open **Screens > Add a screen > Prepare a kiosk without a code**, enter a name and choose **Get setup key**.
 2. Add the two lines it shows to `/etc/billboard/billboard.env` on the kiosk, for example with `sudo nano`, then run `sudo systemctl restart billboard`. Only root can read that file.
 
 The kiosk links itself the first time it reaches the server. The key works once, within 90 days. Until then, anyone who has it can use it, so treat it like a password; removing the screen in Studio cancels it.
@@ -146,7 +146,7 @@ Kiosks installed with an earlier version left that file readable by every user o
    ```bash
    sudo systemctl restart billboard
    ```
-2. The TV shows a code, large if it has nothing to play yet and otherwise in the corner. In Studio on the server, open **Screens** and enter it with a name.
+2. The TV shows a code, large if it has nothing to play yet and otherwise in the corner. In Studio on the server, open **Screens > Add a screen** and enter it with a name.
 
 If you prepare every kiosk yourself, set `BILLBOARD_PAIRING_CODES=off` in `deploy/server/.env`. Unknown devices then get nothing from the server.
 

@@ -72,7 +72,7 @@ If you changed the key or moved to another server yourself, remove $trusted and 
   elif [ -e $trusted ]; then
     cp $trusted "$work/key.pem"
   else
-    stop "This kiosk doesn't know its server's release key yet. Use the command under Screens > Download Kiosk in Studio once."
+    stop "This kiosk doesn't know its server's release key yet. Use the command under Screens > Add a screen > Set up a new kiosk computer in Studio once."
   fi
 
   local sums=billboard-linux-x64.sha256 archive version
