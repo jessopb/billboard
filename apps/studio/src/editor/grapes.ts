@@ -3,6 +3,7 @@ import 'grapesjs/dist/css/grapes.min.css';
 import './editor.css';
 import { SLIDE_ROOT_CLASS, slideBackgroundCss, slideBaseCss, styleBackgroundVideo } from '@billboard/renderer';
 import { ELEMENT_TYPES, kindOf, registerElements } from './elements.ts';
+import { SHAPES, shapeOf } from './shapes.ts';
 import { fixSnapping } from './snapping.ts';
 import type { SlideBackground } from '@billboard/schema';
 import type { EditorDocument, EditorOptions, ElementInfo, ElementKind, SelectedElement, SlideEditor, StyleName } from './index.ts';
@@ -82,7 +83,8 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
   function info(component: Component): ElementInfo {
     const kind = kindOf(component.get('type')!)!;
     const text = kind === 'text' ? component.getEl()?.textContent?.trim() : '';
-    return { id: component.getId(), kind, label: text || component.getName() };
+    const shape = kind === 'shape' ? shapeOf(component.getStyle())?.name : '';
+    return { id: component.getId(), kind, label: text || shape || component.getName() };
   }
 
   function describe(component: Component): SelectedElement | null {
@@ -101,6 +103,7 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
       align: style.textAlign,
       color: toHex(style.color),
       background: toHex(style.backgroundColor),
+      shape: shapeOf(component.getStyle())?.id ?? '',
     };
   }
 
@@ -351,7 +354,18 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
       }),
 
     addText: () => addElement('text', 800, null, { components: [{ type: 'textnode', content: 'Double-click to edit' }] }, { 'font-size': '72px' }),
-    addShape: () => addElement('shape', 600, 400, {}, { 'background-color': '#f2c14e' }),
+    addShape(id) {
+      const { width, height, style } = SHAPES.find((shape) => shape.id === id)!;
+      addElement('shape', width, height, {}, { 'background-color': '#f2c14e', ...style });
+    },
+    setShape(id) {
+      const component = selectedElement();
+      if (!component || kindOf(component.get('type')!) !== 'shape') return;
+      finishLive();
+      const { 'clip-path': _path, 'border-radius': _radius, ...others } = component.getStyle();
+      component.setStyle({ ...others, ...SHAPES.find((shape) => shape.id === id)!.style });
+      editor.refresh({ tools: true });
+    },
     addImage({ src, width, height }) {
       const scale = Math.min(1, (canvas.width * 0.6) / width, (canvas.height * 0.6) / height);
       addElement('image', Math.round(width * scale), Math.round(height * scale), { attributes: { src, alt: '' } });

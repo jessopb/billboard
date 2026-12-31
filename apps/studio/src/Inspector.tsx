@@ -7,6 +7,7 @@ import type { Slide } from '@billboard/schema';
 import type { EditorState, ElementKind, LayerMove, SelectedElement, SlideEditor, StyleName } from './editor/index.ts';
 import { FileButton } from './FileButton.tsx';
 import { Layers } from './Layers.tsx';
+import { ShapeButtons } from './ShapeButtons.tsx';
 import { NumberField } from './NumberField.tsx';
 import { IMAGE_TYPES, VIDEO_TYPES } from './TopBar.tsx';
 
@@ -124,6 +125,9 @@ function ElementSettings({ selected, editor, busy, onReplaceImage }: Pick<Props,
       {selected.kind === 'shape' && (
         <>
           <h3>Shape</h3>
+          <div className="shapes" role="group" aria-label="Shape">
+            <ShapeButtons verb="Change to" current={selected.shape} exclude="line" onChoose={(id) => editor.current?.setShape(id)} />
+          </div>
           {colour('Fill', 'background-color', selected.background || '#ffffff')}
         </>
       )}

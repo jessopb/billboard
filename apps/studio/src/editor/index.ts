@@ -25,6 +25,8 @@ export interface SelectedElement extends ElementInfo {
   align: string;
   color: string;
   background: string;
+  /** Which of `SHAPES` it is. Empty when it is none of them. */
+  shape: string;
 }
 
 export interface EditorState {
@@ -52,7 +54,10 @@ export interface SlideEditor {
   /** Every slide, in no particular order. Playback order belongs to the project. */
   exportSlides(): SlideContent[];
   addText(): void;
-  addShape(): void;
+  /** One of `SHAPES`. */
+  addShape(id: string): void;
+  /** Changes the selected shape, which keeps its place, size and colour. */
+  setShape(id: string): void;
   addImage(image: { src: string; width: number; height: number }): void;
   /** Swaps the selected image, which keeps its place and size. */
   replaceImage(src: string): void;
@@ -80,5 +85,6 @@ export interface SlideEditor {
   destroy(): void;
 }
 
+export { SHAPES } from './shapes.ts';
 export { BUILT_IN_TEMPLATES } from './templates.ts';
 export { createGrapesEditor as createSlideEditor } from './grapes.ts';

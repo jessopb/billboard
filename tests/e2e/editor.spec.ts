@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page, type TestInfo } from '@playwright/test';
 import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
 
@@ -11,6 +11,11 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 const addBlank = async (page: Page) => {
   await button(page, 'Add slide').click();
   await button(page, 'Blank').click();
+};
+
+const addShape = async (page: Page, name: string) => {
+  await button(page, 'Add shape').click();
+  await button(page, `Add ${name}`).click();
 };
 
 /** Position and size in slide pixels. */
@@ -111,17 +116,17 @@ test('dragging snaps exactly to the slide centre while zoomed out', async ({ pag
 
 test('layers reorder, and undo restores them', async ({ page }) => {
   await open(page);
-  const original = ['Open daily, 9 to 6', 'Welcome to the store', 'Image', 'Shape'];
+  const original = ['Open daily, 9 to 6', 'Welcome to the store', 'Image', 'Rectangle'];
   expect(await layers(page)).toEqual(original);
   await button(page, 'Image').click();
   await button(page, 'Forward').click();
-  await expect.poll(() => layers(page)).toEqual(['Open daily, 9 to 6', 'Image', 'Welcome to the store', 'Shape']);
+  await expect.poll(() => layers(page)).toEqual(['Open daily, 9 to 6', 'Image', 'Welcome to the store', 'Rectangle']);
   await button(page, 'To front').click();
-  await expect.poll(() => layers(page)).toEqual(['Image', 'Open daily, 9 to 6', 'Welcome to the store', 'Shape']);
+  await expect.poll(() => layers(page)).toEqual(['Image', 'Open daily, 9 to 6', 'Welcome to the store', 'Rectangle']);
   await button(page, 'Backward').click();
-  await expect.poll(() => layers(page)).toEqual(['Open daily, 9 to 6', 'Image', 'Welcome to the store', 'Shape']);
+  await expect.poll(() => layers(page)).toEqual(['Open daily, 9 to 6', 'Image', 'Welcome to the store', 'Rectangle']);
   await button(page, 'To back').click();
-  await expect.poll(() => layers(page)).toEqual(['Open daily, 9 to 6', 'Welcome to the store', 'Shape', 'Image']);
+  await expect.poll(() => layers(page)).toEqual(['Open daily, 9 to 6', 'Welcome to the store', 'Rectangle', 'Image']);
   for (let i = 0; i < 4; i++) await button(page, 'Undo').click();
   await expect.poll(() => layers(page)).toEqual(original);
 });
@@ -130,12 +135,12 @@ test('layers can be dragged into a new order, undone in one step', async ({ page
   await open(page);
   const original = await layers(page);
   const layer = (name: string) => button(page, name);
-  await layer('Shape').dragTo(layer('Open daily, 9 to 6'), { targetPosition: { x: 40, y: 3 } });
-  await expect.poll(() => layers(page)).toEqual(['Shape', 'Open daily, 9 to 6', 'Welcome to the store', 'Image']);
+  await layer('Rectangle').dragTo(layer('Open daily, 9 to 6'), { targetPosition: { x: 40, y: 3 } });
+  await expect.poll(() => layers(page)).toEqual(['Rectangle', 'Open daily, 9 to 6', 'Welcome to the store', 'Image']);
   // It now covers everything on the slide too.
   expect(await slide(page).locator('.slide-root').evaluate((root) => root.lastElementChild!.id)).toBe('backdrop');
   await layer('Open daily, 9 to 6').dragTo(layer('Image'), { targetPosition: { x: 40, y: 28 } });
-  await expect.poll(() => layers(page)).toEqual(['Shape', 'Welcome to the store', 'Image', 'Open daily, 9 to 6']);
+  await expect.poll(() => layers(page)).toEqual(['Rectangle', 'Welcome to the store', 'Image', 'Open daily, 9 to 6']);
   await button(page, 'Undo').click();
   await button(page, 'Undo').click();
   await expect.poll(() => layers(page)).toEqual(original);
@@ -178,7 +183,7 @@ test('changes show while typing, and undo as one step', async ({ page }) => {
 
 test('added elements can be placed by number, nudged and deleted', async ({ page }) => {
   await open(page);
-  await button(page, 'Add shape').click();
+  await addShape(page, 'rectangle');
   const x = page.getByLabel('X', { exact: true });
   await expect(x).toHaveValue('660');
   // Backspace in a field must edit the number, not delete the element.
@@ -195,21 +200,15 @@ test('added elements can be placed by number, nudged and deleted', async ({ page
   await expect(page.getByRole('region', { name: 'Layers' }).getByRole('button')).toHaveCount(4);
 });
 
-test('exported HTML matches the editor pixel for pixel, outside GrapesJS', async ({ page, browser }, info) => {
-  // This window size makes the editor show the slide at exactly 100%.
+/** This window size makes the editor show the slide at exactly 100%. */
+async function openFullSize(page: Page) {
   await page.setViewportSize({ width: 1920 + 80 + 200 + 280, height: 1080 + 80 + 56 });
   await open(page);
   expect(await scaleOf(page)).toBeCloseTo(1, 5);
+}
 
-  await grab(page, '#photo', -300, 40);
-  await button(page, 'Backward').click();
-  await button(page, 'Forward').click();
-  await button(page, 'Add text').click();
-  const added = page.getByLabel('Y', { exact: true });
-  await added.fill('900');
-  await added.press('Enter');
-  await button(page, 'Add shape').click();
-  await resize(page, 'br', 77, -133);
+/** How many pixels differ between the editor and the exported slide on its own. */
+async function differences(page: Page, browser: Browser, info: TestInfo, options: { threshold: number; includeAA?: boolean }): Promise<number> {
   const html = await exportedHtml(page);
   expect(html).not.toMatch(/gjs|<script/i);
 
@@ -231,12 +230,42 @@ test('exported HTML matches the editor pixel for pixel, outside GrapesJS', async
 
   const [a, b] = [PNG.sync.read(inEditor), PNG.sync.read(outside)];
   const diff = new PNG({ width: 1920, height: 1080 });
-  const changed = pixelmatch(a.data, b.data, diff.data, 1920, 1080, { threshold: 0, includeAA: true });
+  const changed = pixelmatch(a.data, b.data, diff.data, 1920, 1080, options);
   // Kept in test-results/ so the comparison can be checked by eye.
   writeFileSync(info.outputPath('editor.png'), inEditor);
   writeFileSync(info.outputPath('exported.png'), outside);
   writeFileSync(info.outputPath('diff.png'), PNG.sync.write(diff));
-  expect(changed).toBe(0);
+  return changed;
+}
+
+test('exported HTML matches the editor pixel for pixel, outside GrapesJS', async ({ page, browser }, info) => {
+  await openFullSize(page);
+
+  await grab(page, '#photo', -300, 40);
+  await button(page, 'Backward').click();
+  await button(page, 'Forward').click();
+  await button(page, 'Add text').click();
+  const added = page.getByLabel('Y', { exact: true });
+  await added.fill('900');
+  await added.press('Enter');
+  await addShape(page, 'rectangle');
+  await resize(page, 'br', 77, -133);
+  expect(await differences(page, browser, info, { threshold: 0, includeAA: true })).toBe(0);
+});
+
+test('every shape looks the same outside GrapesJS, apart from how its edges are smoothed', async ({ page, browser }, info) => {
+  await openFullSize(page);
+  const names = await page.locator('#shape-menu button').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label')!.replace('Add ', '')));
+  for (const [index, name] of names.entries()) {
+    await addShape(page, name);
+    for (const [label, value] of [['X', 20 + (index % 6) * 315], ['Y', 20 + Math.floor(index / 6) * 350], ['Width', 290], ['Height', 310]] as const) {
+      const field = page.getByLabel(label, { exact: true });
+      await field.fill(String(value));
+      await field.press('Enter');
+    }
+  }
+  // A few smoothed pixels aren't recognised as such. A shape that is off by one pixel gives hundreds.
+  expect(await differences(page, browser, info, { threshold: 0.1 })).toBeLessThan(10);
 });
 
 test('the right panel follows the selection, and thumbnails follow the slide', async ({ page }) => {
@@ -306,4 +335,34 @@ test('elements can be duplicated, and copied to another slide', async ({ page })
   // On another slide it keeps its place.
   await expect.poll(position).toEqual(['140', '300']);
   await expect.poll(() => layers(page)).toEqual(['Welcome to the store']);
+});
+
+test('shapes come in many kinds, and one can be changed into another', async ({ page }) => {
+  await open(page);
+  await button(page, 'Add shape').click();
+  const menu = page.getByRole('group', { name: 'Shapes' });
+  await expect(menu.getByRole('button')).toHaveCount(16);
+  await menu.screenshot({ path: 'test-results/shapes.png' });
+  await button(page, 'Add star').click();
+  await expect(menu).toBeHidden();
+  await expect.poll(() => layers(page)).toContain('Star');
+  const shape = slide(page).locator('.gjs-selected');
+  const look = () => shape.evaluate((el) => [getComputedStyle(el).clipPath.slice(0, 7), getComputedStyle(el).borderRadius, getComputedStyle(el).backgroundColor]);
+  await page.getByLabel(/^Fill/).fill('#c9283e');
+  // Live changes become an undo step of their own after a moment.
+  await page.waitForTimeout(700);
+  expect(await look()).toEqual(['polygon', '0px', 'rgb(201, 40, 62)']);
+  await expect(button(page, 'Change to star')).toHaveAttribute('aria-pressed', 'true');
+  const place = [await shape.evaluate((el: HTMLElement) => [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight])];
+
+  await button(page, 'Change to circle').click();
+  await expect.poll(look).toEqual(['none', '50%', 'rgb(201, 40, 62)']);
+  await expect.poll(() => layers(page)).toContain('Circle');
+  place.push(await shape.evaluate((el: HTMLElement) => [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight]));
+  expect(place[1]).toEqual(place[0]);
+  // The change is one step, with the colour kept.
+  await button(page, 'Undo').click();
+  await expect.poll(look).toEqual(['polygon', '0px', 'rgb(201, 40, 62)']);
+  await expect.poll(() => layers(page)).toContain('Star');
+  await page.locator('aside').screenshot({ path: 'test-results/shape-settings.png' });
 });
