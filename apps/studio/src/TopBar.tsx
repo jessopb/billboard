@@ -2,6 +2,7 @@ import { HelpMenu } from './HelpMenu.tsx';
 import type { ReactNode, RefObject } from 'react';
 import { ChevronDown, Download, HardDrive, History, Image, KeyRound, LogOut, MonitorPlay, Play, Redo2, Save, Shapes, Tv, Type, Undo2, Upload, Video } from 'lucide-react';
 import { FileButton } from './FileButton.tsx';
+import { ShapeButtons } from './ShapeButtons.tsx';
 import type { SlideEditor } from './editor/index.ts';
 import type { Status } from './useTask.ts';
 
@@ -61,7 +62,10 @@ export function TopBar({ title, ready, busy, status, hasVideo, editor, username,
         <FileButton className="quiet" label="Add image" inputLabel="Image file" accept={IMAGE_TYPES} disabled={!ready || busy} onFile={on.onImage}>
           <Image />Image
         </FileButton>
-        {add('Shape', <Shapes />, () => editor.current?.addShape())}
+        <button className="quiet" disabled={!ready} aria-label="Add shape" popoverTarget="shape-menu"><Shapes />Shape<ChevronDown className="chevron" /></button>
+        <div id="shape-menu" popover="auto" className="menu shapes" role="group" aria-label="Shapes" onClick={(e) => e.target !== e.currentTarget && e.currentTarget.hidePopover()}>
+          <ShapeButtons verb="Add" onChoose={(id) => editor.current?.addShape(id)} />
+        </div>
         <FileButton className="quiet" label={hasVideo ? 'Replace video' : 'Add video'} inputLabel="Video file" accept={VIDEO_TYPES} disabled={!ready || busy} onFile={on.onVideo}>
           <Video />Video
         </FileButton>

@@ -94,6 +94,14 @@ header .group + .group { border-left: 1px solid var(--line); padding-left: 12px;
   .menu { inset: auto; margin-top: 4px; position-area: bottom span-right; position-try-fallbacks: flip-inline; }
 }
 .menu button, .menu .button { justify-content: start; }
+.chevron { color: var(--muted); }
+button .chevron { width: 14px; height: 14px; margin-left: -3px; }
+/* The title needs the room more. */
+@media (min-width: 1101px) and (max-width: 1180px) { button .chevron { display: none; } }
+.shapes:not([popover]), .menu.shapes:popover-open { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.shapes button { justify-content: center; height: 42px; padding: 0; }
+.menu.shapes button { width: 48px; }
+.shapes span { background: currentColor; }
 
 nav { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
 nav .heading { padding: 8px 8px 4px 16px; }

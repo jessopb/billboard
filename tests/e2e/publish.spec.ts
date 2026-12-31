@@ -177,6 +177,7 @@ test('editing while publishing keeps the draft and the published slides the same
   await expect(layers).toHaveCount(4);
   await button(page, 'Publish').click();
   await button(page, 'Add shape').click();
+  await button(page, 'Add rectangle').click();
   await expect(layers).toHaveCount(5);
   release();
   await expect(page.getByRole('status')).toHaveText('Published. Newer changes are not saved.');
@@ -383,6 +384,7 @@ test('a duplicated slide looks the same, is separate, and slides can be dragged 
   await button(page, 'Add text').click();
   await page.getByRole('combobox', { name: /^Font/ }).selectOption('Oswald');
   await button(page, 'Add shape').click();
+  await button(page, 'Add star').click();
   await button(page, 'Slide settings').click();
   await page.mouse.move(2, 2);
   await expect.poll(async () => (await names()).length).toBeGreaterThan(1);
@@ -396,7 +398,7 @@ test('a duplicated slide looks the same, is separate, and slides can be dragged 
   await expect.poll(picture).toBe(original);
 
   // Changing the copy leaves the original alone.
-  await button(page, 'Shape').click();
+  await button(page, 'Star').click();
   await button(page, 'Delete').click();
   await expect(frame.locator('.slide-root > *')).toHaveCount(1);
   await slides.nth(before.length - 1).getByRole('button').click();
@@ -409,6 +411,9 @@ test('a duplicated slide looks the same, is separate, and slides can be dragged 
   await expect(page.getByRole('status')).toHaveText('Published');
   await page.reload();
   await expect.poll(names).toEqual([last, ...before]);
+  const { manifest } = await (await page.request.get('/api/active')).json();
+  const published = await Promise.all(manifest.slides.map(async ({ path }: { path: string }) => (await page.request.get(`/revisions/${manifest.revisionId}/${path}`)).text()));
+  expect(published.filter((html) => /clip-path:\s*polygon\(/.test(html))).toHaveLength(1);
 });
 
 test('templates: start from a built-in one, change its picture, and keep it as your own', async ({ page, context }) => {
