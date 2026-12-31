@@ -33,7 +33,7 @@ function copiesFrom({ engine, data }: EditorDocument): ElementCopy[] {
   return (pages[0]?.frames[0]?.component?.components ?? []).map(copy);
 }
 
-export function createGrapesEditor({ container, canvas, document, onState, onEdit }: EditorOptions): SlideEditor {
+export function createGrapesEditor({ container, canvas, document, onState, onEdit, onKey }: EditorOptions): SlideEditor {
   if (document.engine !== ENGINE) throw new Error(`Unsupported editor document: ${document.engine}`);
 
   const editor = grapesjs.init({
@@ -127,6 +127,7 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
     drawBackground();
     // Shows typing in the layer list straight away.
     root().getEl()?.ownerDocument.body.addEventListener('input', onTyping);
+    root().getEl()?.ownerDocument.addEventListener('keydown', onKey);
   }
   const onTyping = () => {
     emitState();

@@ -52,9 +52,14 @@ test('sign in, add a kiosk, publish to it, and survive being signed out', async 
   await expect(button(page, 'Screens')).toBeVisible();
   await page.setViewportSize(size);
   await button(page, 'Publish').click();
-  await expect(page.getByRole('status')).toHaveText('Published');
+  await expect(page.getByRole('status')).toHaveText(/^Published/);
   const headline = kiosk.frameLocator('.showing iframe').getByText('Welcome to the store');
   await expect(headline).toHaveCSS('font-size', '77px', { timeout: 20_000 });
+  // Studio says so once the screen itself has reported it, also after a reload.
+  await expect(page.getByRole('status')).toHaveText('Published. On your screen', { timeout: 25_000 });
+  await page.reload();
+  await expect(page.getByRole('status')).toHaveText('Published. On your screen');
+  await page.getByRole('region', { name: 'Layers' }).getByRole('button', { name: 'Welcome to the store' }).click();
   await expect(note).toBeEmpty();
   // Pictures and fonts load inside locked-down slides, where the browser sends no login.
   const loaded = (image: HTMLImageElement) => image.naturalWidth > 0;
@@ -95,7 +100,7 @@ test('sign in, add a kiosk, publish to it, and survive being signed out', async 
   await button(page, 'Sign in').click();
   await expect(again).toHaveCount(0);
   await button(page, 'Save').click();
-  await expect(page.getByRole('status')).toHaveText('Saved');
+  await expect(page.getByRole('status')).toHaveText('Saved, not published');
   await expect(page.getByLabel('Font size')).toHaveValue('88');
 
   await button(page, 'File').click();
@@ -185,7 +190,7 @@ test('an administrator adds a customer, suspends and reinstates them, and resets
   await button(page, 'Save plan').click();
   await expect(plan.getByRole('status')).toHaveText('Saved.');
   await button(carl, 'Publish').click();
-  await expect(carl.getByRole('status')).toHaveText('Published');
+  await expect(carl.getByRole('status')).toHaveText('Published. No screens yet');
   await button(page, 'Suspend').click();
   await expect(panel).toContainText('Suspended');
   await button(carl, 'Save').click();

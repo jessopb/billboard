@@ -74,6 +74,7 @@ header .group + .group { border-left: 1px solid var(--line); padding-left: 12px;
 .status::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; vertical-align: 1px; background: transparent; }
 .status.busy::before { background: var(--accent); }
 .status.unsaved::before { background: #e5b454; }
+.status.draft::before { background: none; border: 2px solid var(--accent); }
 .status.done::before { background: #5dbb7d; }
 .status.failed { color: #ff9d92; }
 .status.failed::before { background: #ff7a6b; }
@@ -182,14 +183,14 @@ progress { width: 100%; accent-color: var(--accent); }
 .preview button { position: absolute; right: 16px; top: 16px; }
 
 @media (min-width: 1101px) {
-  .studio > header .status:not(:empty) { min-width: 84px; }
+  .studio > header .status:not(:empty) { min-width: 112px; }
 }
 /* The top bar runs out of room before the panels do, above all when signed in. */
-@media (max-width: 1320px) {
+@media (max-width: 1440px) {
   header .title { max-width: 130px; }
   header { gap: 10px; }
 }
-@media (min-width: 1101px) and (max-width: 1320px) {
+@media (min-width: 1101px) and (max-width: 1440px) {
   .compact button, .compact .button { width: 32px; padding: 0; }
   /* Only hidden from sight, so the buttons keep their names. */
   .compact span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

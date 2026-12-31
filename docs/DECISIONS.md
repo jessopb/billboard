@@ -70,6 +70,7 @@ Status: **proposed** (not yet used in code), **accepted**, or **superseded**.
 | 60 | The Player page hides the pointer by turning off pointer events on the slides, instead of changing the shared renderer | Slides are opaque-origin frames with a cursor of their own, and need no mouse during playback. The renderer stays untouched, so Studio's editing cursor is unaffected | accepted |
 | 61 | `diagnose.sh` is read-only, ships with the installer, and reads settings but never prints them | An operator at a store needs one command that reports everything, and the script reaches TVs and support logs where keys must not appear | accepted |
 | 62 | `BILLBOARD_DEV_HOST` opens the development Studio and Player to the network. Off by default | The owner wants to work on slides from another computer. There is no login, so it is only for trusted networks. The API itself, the preview servers and production don't read it. Vite refuses to serve files from `data/`, which can hold a screen's key | accepted |
+| 63 | Studio always shows whether the draft is unsaved, saved or published. The server decides whether it is published, by comparing the draft's checksum with the active revision's. With an account, it also counts the screens whose Player reports showing it | "Published" only meant that the last click worked. This stays right after a reload, or when an earlier version is put back | accepted |
 
 ### Consequences to watch
 

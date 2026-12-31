@@ -80,7 +80,7 @@ export function TopBar({ title, ready, busy, status, hasVideo, editor, username,
         <button className="quiet" title="Preview this slide" disabled={!ready} onClick={on.onPreview}><Play /><span>Preview</span></button>
       </div>
       <div className="group">
-        <button disabled={busy || !ready} onClick={on.onSave}><Save />Save</button>
+        <button disabled={busy || !ready} title="Save (Ctrl+S)" onClick={on.onSave}><Save />Save</button>
         <button className="primary" disabled={busy || !ready} onClick={on.onPublish}>Publish</button>
       </div>
     </header>

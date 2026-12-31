@@ -44,7 +44,7 @@ test('text edits are saved, survive a reload and use no outside server', async (
   await page.keyboard.type('Fresh bread every morning');
   // Save while still typing: the edit must not be lost.
   await button(page, 'Save').click();
-  await expect(page.getByRole('status')).toHaveText('Saved');
+  await expect(page.getByRole('status')).toHaveText('Saved, not published');
   await page.reload();
   await expect(subhead).toHaveText('Fresh bread every morning');
   expect(outside).toEqual([]);
@@ -231,7 +231,7 @@ test("the Player's own address cannot manage anything", async ({ request }) => {
 test('chosen fonts look the same in Studio and on the Player', async ({ page, browser }) => {
   // This window size shows the slide at exactly 100% in Studio.
   await page.setViewportSize({ width: 1920 + 80 + 200 + 280, height: 1080 + 80 + 56 });
-  await page.route('**/api/project', (route) => route.fulfill({ body: readFileSync('fixtures/sample/project.json'), contentType: 'application/json' }));
+  await page.route('**/api/project', (route) => (route.request().method() !== 'GET' ? route.continue() : route.fulfill({ body: readFileSync('fixtures/sample/project.json'), contentType: 'application/json' })));
   await page.goto('/');
   const frame = page.frameLocator('main iframe.gjs-frame');
   await button(page, 'Welcome to the store').click();
@@ -436,7 +436,7 @@ test('templates: start from a built-in one, change its picture, and keep it as y
 
   // Still there after a reload, and a copy of it can be published.
   await button(page, 'Save').click();
-  await expect(page.getByRole('status')).toHaveText('Saved');
+  await expect(page.getByRole('status')).toHaveText('Saved, not published');
   await page.reload();
   await button(page, 'Add slide').click();
   await gallery.getByRole('button', { name: 'Weekly <offer>', exact: true }).click();
@@ -488,11 +488,11 @@ test('an earlier version can be put back on the TV, and old ones deleted', async
   await button(page, 'Published versions…').click();
   const dialog = page.getByRole('dialog', { name: 'Published versions' });
   const versions = dialog.getByRole('listitem');
-  await expect(versions.first()).toContainText('On the TV');
+  await expect(versions.first()).toContainText('Current version');
   const total = await versions.count();
   await versions.nth(1).getByRole('button', { name: 'Show on TV' }).click();
-  await expect(versions.nth(1)).toContainText('On the TV');
-  await expect(versions.first()).not.toContainText('On the TV');
+  await expect(versions.nth(1)).toContainText('Current version');
+  await expect(versions.first()).not.toContainText('Current version');
 
   page.once('dialog', (question) => question.accept());
   await versions.first().getByRole('button', { name: /^Delete/ }).click();
@@ -569,4 +569,62 @@ test('a load that gets stuck is tried again', async ({ page, context }) => {
   await player.clock.fastForward(4_000);
   await expect(player.locator('.showing')).toHaveCount(1);
   expect(asked).toBeGreaterThan(1);
+});
+
+test('unsaved work is never lost quietly, and the status says what is published', async ({ page }) => {
+  const status = page.getByRole('status');
+  await page.goto('/');
+  await button(page, 'Publish').click();
+  await expect(status).toHaveText('Published');
+  await page.reload();
+  await expect(status).toHaveText('Published');
+
+  const asked: string[] = [];
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.type());
+    void dialog.dismiss();
+  });
+  /** Tries to close the tab, which only works when nothing is unsaved. */
+  const tryToLeave = () => page.evaluate(() => dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  expect(await tryToLeave()).toBe(true);
+  await button(page, 'Add text').click();
+  await expect(status).toHaveText('Unsaved changes');
+  expect(await tryToLeave()).toBe(false);
+  await page.close({ runBeforeUnload: true });
+  await expect.poll(() => asked).toEqual(['beforeunload']);
+
+  // Another message doesn't make it forget.
+  await button(page, 'File').click();
+  await button(page, 'Export published').click();
+  await expect(status).toHaveText('Exported the published version');
+  expect(await tryToLeave()).toBe(false);
+  await expect(status).toHaveText('Unsaved changes', { timeout: 8_000 });
+
+  // While typing on the slide, which is a page of its own.
+  const text = page.frameLocator('main iframe.gjs-frame').getByText('Double-click to edit').last();
+  await text.dblclick();
+  await page.keyboard.type('Fresh bread');
+  await page.keyboard.press('Control+s');
+  await expect(status).toHaveText('Saved, not published');
+  expect(await tryToLeave()).toBe(true);
+  await page.reload();
+  await expect(status).toHaveText('Saved, not published');
+  await expect(page.getByRole('region', { name: 'Layers' }).getByRole('button', { name: /Fresh bread/ })).toBeVisible();
+
+  // Saving again without a change, after publishing, still matches what is published.
+  await button(page, 'Publish').click();
+  await expect(status).toHaveText('Published');
+  await page.reload();
+  await expect(status).toHaveText('Published');
+  await page.getByLabel('Seconds on screen').press('Control+s');
+  await expect(status).toHaveText('Published');
+
+  // Showing an earlier version leaves the draft unpublished.
+  await button(page, 'File').click();
+  await button(page, 'Published versions…').click();
+  const versions = page.getByRole('dialog', { name: 'Published versions' });
+  await versions.getByRole('button', { name: 'Show on TV' }).first().click();
+  await expect(versions.getByRole('listitem').nth(1)).toContainText('Current version');
+  await button(page, 'Close').click();
+  await expect(status).toHaveText('Saved, not published');
 });

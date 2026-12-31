@@ -111,6 +111,13 @@ export async function readActive(dataDir: string): Promise<Manifest | null> {
   return id === null ? null : readManifest(dataDir, id);
 }
 
+/** Whether the saved draft is exactly what the active revision was made from. */
+export async function draftIsPublished(dataDir: string): Promise<boolean> {
+  const active = await readActive(dataDir);
+  const published = active?.files.find((file) => file.path === 'project.json');
+  return published !== undefined && published.sha256 === (await sha256File(path.join(dataDir, 'project.json')));
+}
+
 /** Every complete revision, newest first. */
 export async function listRevisions(dataDir: string): Promise<Version[]> {
   const active = await activeId(dataDir);
