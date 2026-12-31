@@ -7,13 +7,13 @@ import fastifyStatic from '@fastify/static';
 import { z } from 'zod';
 import { checkEditorDocument, EditorDocumentError } from '@billboard/editor-document';
 import { SLIDE_CSP } from '@billboard/renderer';
-import { playbackSchema, projectSchema, slideContentSchema, type Session } from '@billboard/schema';
+import { playbackSchema, projectSchema, slideContentSchema, type Draft, type Session } from '@billboard/schema';
 import { exportBundle, importBundle } from './bundle.ts';
 import { InputError } from './errors.ts';
 import { MB, withUpload, writeAtomic } from './files.ts';
 import { checkImage, MAX_IMAGE_BYTES, storeImage } from './images.ts';
 import { BUNDLE_LIMITS } from './limits.ts';
-import { activate, deleteRevision, listRevisions, publish, readActive } from './revisions.ts';
+import { activate, deleteRevision, draftIsPublished, listRevisions, publish, readActive } from './revisions.ts';
 import { ScreenSync } from './sync.ts';
 import { deleteTemplate, listTemplates, saveTemplate } from './templates.ts';
 import { checkVideo, MAX_VIDEO_BYTES, storeVideo } from './videos.ts';
@@ -134,6 +134,8 @@ export function addPresentationRoutes(app: FastifyInstance, fontsDir: string, be
     await writeAtomic(projectFile(request), JSON.stringify(project, null, 2));
     return project;
   });
+
+  app.get('/api/draft', async (request): Promise<Draft> => ({ published: await draftIsPublished(request.dataDir) }));
 
   app.post('/api/assets', { bodyLimit: MAX_IMAGE_BYTES }, async (request) => {
     if (!Buffer.isBuffer(request.body)) throw new InputError('Send an image file.');

@@ -4,6 +4,7 @@ import { loadSession } from './api.ts';
 import { Admin } from './Admin.tsx';
 import { App } from './App.tsx';
 import { ChangePassword } from './ChangePassword.tsx';
+import { reload } from './leaving.ts';
 import { Login } from './Login.tsx';
 
 /** Asks for a login where there is one. The local service has none. */
@@ -32,7 +33,7 @@ export function Root() {
   const { username, mustChange } = session;
   const onSignedIn = (next: Session) => {
     // Someone else must not carry on with, and save, the previous person's slides.
-    if (username && !(next.mode === 'central' && next.username === username)) return location.reload();
+    if (username && !(next.mode === 'central' && next.username === username)) return reload();
     show(next);
     setSignedOut(false);
   };

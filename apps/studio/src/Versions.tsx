@@ -53,7 +53,7 @@ export function Versions({ onClose }: { onClose(): void }) {
                   <p>{title}, {slides.length} {slides.length === 1 ? 'slide' : 'slides'}</p>
                 </div>
                 {active ? (
-                  <span className="now"><MonitorCheck />On the TV</span>
+                  <span className="now"><MonitorCheck />Current version</span>
                 ) : (
                   <span className="group">
                     <button disabled={busy} onClick={() => run('Not changed', () => showVersion(revisionId))}><MonitorUp />Show on TV</button>

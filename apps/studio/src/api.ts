@@ -1,4 +1,4 @@
-import { customerDetailsSchema, customerSchema, newLoginSchema, projectSchema, screensSchema, sessionSchema, setupKeySchema, templateSchema, usageSchema, versionSchema, type CustomerPlan, type CustomerStatus, type Project, type Session, type SlideContent, type Template } from '@billboard/schema';
+import { customerDetailsSchema, customerSchema, draftSchema, newLoginSchema, projectSchema, screensSchema, sessionSchema, setupKeySchema, templateSchema, usageSchema, versionSchema, type CustomerPlan, type CustomerStatus, type Project, type Session, type SlideContent, type Template } from '@billboard/schema';
 
 async function send(url: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(url, init);
@@ -47,6 +47,7 @@ export const addDevice = (code: string, name: string) => request('/api/devices',
 export const removeDevice = (id: string) => request(`/api/devices/${id}`, { method: 'DELETE' });
 
 export const loadProject = async () => projectSchema.parse(await request('/api/project'));
+export const loadDraft = async () => draftSchema.parse(await request('/api/draft'));
 export const saveProject = (project: Project) => request('/api/project', json('PUT', project));
 export const publish = (project: Project, slides: SlideContent[]) => request('/api/publish', json('POST', { project, slides }));
 

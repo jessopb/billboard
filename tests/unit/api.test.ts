@@ -65,6 +65,23 @@ test('serves Studio, the Player and the API together, on allowed hostnames only'
   for (const host of ['evil.example', 'localhost.evil.example', 'evil.example:3000']) expect((await get('/api/project', host)).statusCode, host).toBe(403);
 });
 
+test('knows whether the saved draft is what is published', async () => {
+  const app = await buildApp({ dataDir, sampleDir: 'fixtures/sample', fontsDir: 'packages/fonts/files' });
+  const draft = async () => (await app.inject('/api/draft')).json();
+  expect(await draft()).toEqual({ published: false });
+  const project = (await app.inject('/api/project')).json();
+  const slides = project.slides.map(({ id }: { id: string }) => ({ id, html: '', css: '' }));
+  const save = (changes: object) => app.inject({ method: 'PUT', url: '/api/project', payload: { ...project, ...changes } });
+  await save({});
+  expect(await draft()).toEqual({ published: false });
+  expect((await app.inject({ method: 'POST', url: '/api/publish', payload: { project, slides } })).statusCode).toBe(200);
+  expect(await draft()).toEqual({ published: true });
+  await save({ title: 'Changed' });
+  expect(await draft()).toEqual({ published: false });
+  await save({});
+  expect(await draft()).toEqual({ published: true });
+});
+
 test('the Player heartbeat shows up in the health check', async () => {
   const app = await buildApp({ dataDir, sampleDir: 'fixtures/sample', fontsDir: 'packages/fonts/files' });
   expect((await app.inject('/api/health')).json()).toEqual({ ok: true, playerLastSeenMs: null });

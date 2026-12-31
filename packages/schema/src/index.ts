@@ -69,6 +69,9 @@ export const manifestSchema = z.object({
 });
 
 export type SlideContent = z.infer<typeof slideContentSchema>;
+/** Whether the saved draft is what the screens are told to show. */
+export const draftSchema = z.object({ published: z.boolean() });
+export type Draft = z.infer<typeof draftSchema>;
 /** A published version, as listed in Studio. */
 export const versionSchema = manifestSchema
   .pick({ revisionId: true, title: true, publishedAt: true, canvas: true, slides: true })
