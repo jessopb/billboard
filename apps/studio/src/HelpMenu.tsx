@@ -1,9 +1,9 @@
-import { BookOpen, CircleHelp, Server, Tv } from 'lucide-react';
+import { BookOpen, ChevronDown, Server, Tv } from 'lucide-react';
 
 export function HelpMenu() {
   return (
     <>
-      <button className="quiet" popoverTarget="help-menu"><CircleHelp />Help</button>
+      <button className="quiet opens" popoverTarget="help-menu">Help<ChevronDown /></button>
       <div id="help-menu" popover="auto" className="menu" onClick={(event) => event.currentTarget.hidePopover()}>
         <a className="button quiet" href="/help.html" target="_blank" rel="noreferrer"><BookOpen />Studio guide</a>
         <a className="button quiet" href="/help.html#kiosk" target="_blank" rel="noreferrer"><Tv />Connect a kiosk</a>

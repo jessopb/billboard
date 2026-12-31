@@ -43,6 +43,14 @@ test('sign in, add a kiosk, publish to it, and survive being signed out', async 
 
   await page.getByRole('region', { name: 'Layers' }).getByRole('button', { name: 'Welcome to the store' }).click();
   await page.getByLabel('Font size').fill('77');
+  // Signing in adds to the top bar, which must still have room for the title and the status.
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 1101, height: size.height });
+  await expect(page.getByRole('status')).toHaveText('Unsaved changes');
+  for (const part of ['.title', '.status']) expect((await page.locator(`header ${part}`).boundingBox())!.width, part).toBeGreaterThan(80);
+  expect(await page.locator('header').evaluate((header) => header.scrollWidth - header.clientWidth)).toBe(0);
+  await expect(button(page, 'Screens')).toBeVisible();
+  await page.setViewportSize(size);
   await button(page, 'Publish').click();
   await expect(page.getByRole('status')).toHaveText('Published');
   const headline = kiosk.frameLocator('.showing iframe').getByText('Welcome to the store');
