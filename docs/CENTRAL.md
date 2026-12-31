@@ -138,7 +138,7 @@ Kiosks installed with an earlier version left that file readable by every user o
    ```bash
    sudo systemctl restart billboard
    ```
-2. The TV shows a code in the corner. In Studio on the server, open **Screens** and enter it with a name.
+2. The TV shows a code, large if it has nothing to play yet and otherwise in the corner. In Studio on the server, open **Screens** and enter it with a name.
 
 If you prepare every kiosk yourself, set `BILLBOARD_PAIRING_CODES=off` in `deploy/server/.env`. Unknown devices then get nothing from the server.
 
