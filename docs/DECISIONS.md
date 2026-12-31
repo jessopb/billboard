@@ -71,6 +71,7 @@ Status: **proposed** (not yet used in code), **accepted**, or **superseded**.
 | 61 | `diagnose.sh` is read-only, ships with the installer, and reads settings but never prints them | An operator at a store needs one command that reports everything, and the script reaches TVs and support logs where keys must not appear | accepted |
 | 62 | `BILLBOARD_DEV_HOST` opens the development Studio and Player to the network. Off by default | The owner wants to work on slides from another computer. There is no login, so it is only for trusted networks. The API itself, the preview servers and production don't read it. Vite refuses to serve files from `data/`, which can hold a screen's key | accepted |
 | 63 | Studio always shows whether the draft is unsaved, saved or published. The server decides whether it is published, by comparing the draft's checksum with the active revision's. With an account, it also counts the screens whose Player reports showing it | "Published" only meant that the last click worked. This stays right after a reload, or when an earlier version is put back | accepted |
+| 64 | The central server opens on a public page at `/`, with Studio at `/login` and `/manage`. Studio checks the session itself and corrects the address. Standalone keeps Studio at `/` | The owner's request. The server can't choose by the login cookie: browsers leave it out when someone follows a link from another website | accepted |
 
 ### Consequences to watch
 

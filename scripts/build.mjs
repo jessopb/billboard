@@ -11,6 +11,8 @@ rmSync(dist, { recursive: true, force: true });
 for (const [app, out] of [['studio', 'studio'], ['player', 'player'], ['api', '.']]) {
   execFileSync(process.execPath, [vite, 'build', '--logLevel', 'warn', '--outDir', path.join(dist, out)], { cwd: path.join(root, 'apps', app), stdio: 'inherit' });
 }
+// The central server's public front page. Kiosks don't get it.
+cpSync(path.join(root, 'site'), path.join(dist, 'site'), { recursive: true });
 cpSync(path.join(root, 'packages/fonts/files'), path.join(dist, 'fonts'), { recursive: true });
 cpSync(path.join(root, 'packages/fonts/licenses'), path.join(dist, 'font-licenses'), { recursive: true });
 cpSync(path.join(root, 'fixtures/sample'), path.join(dist, 'sample'), { recursive: true });

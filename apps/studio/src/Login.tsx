@@ -30,6 +30,7 @@ export function Login({ again, onSignedIn }: { again: boolean; onSignedIn(sessio
         <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
         {problem && <p role="alert">{problem}</p>}
         <button className="primary" disabled={busy}>Sign in</button>
+        {!again && <a className="home" href="/">About Billboard</a>}
       </form>
     </dialog>
   );

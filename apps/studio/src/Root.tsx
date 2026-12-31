@@ -27,6 +27,12 @@ export function Root() {
     return () => removeEventListener('billboard:signed-out', onSignedOut);
   }, []);
 
+  // The central server has both addresses open this page, whether or not someone is signed in.
+  const address = session?.mode === 'central' ? (session.username ? '/manage' : '/login') : null;
+  useEffect(() => {
+    if (address && location.pathname !== address) history.replaceState(null, '', address);
+  }, [address]);
+
   if (problem) return <p className="notice" role="alert">{problem}</p>;
   if (!session) return null;
   if (session.mode === 'local') return <App />;

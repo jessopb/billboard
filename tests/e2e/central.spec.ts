@@ -7,6 +7,8 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 test('sign in, add a kiosk, publish to it, and survive being signed out', async ({ page, context }) => {
   test.setTimeout(120_000);
   await page.goto(CENTRAL);
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(`${CENTRAL}/login`);
   await page.getByLabel('Username').fill('demo');
   await page.getByLabel('Password').fill('not the password');
   await button(page, 'Sign in').click();
@@ -14,6 +16,7 @@ test('sign in, add a kiosk, publish to it, and survive being signed out', async 
   await page.getByLabel('Password').fill('demo password');
   await button(page, 'Sign in').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).toHaveURL(`${CENTRAL}/manage`);
 
   const kiosk = await (await context.browser()!.newContext()).newPage();
   await kiosk.goto(`${KIOSK}/player/?screen`);
@@ -111,11 +114,41 @@ test('sign in, add a kiosk, publish to it, and survive being signed out', async 
 
   await button(page, 'File').click();
   await button(page, 'Sign out demo').click();
+  await expect(page.getByRole('heading', { name: 'Put your TV to work.' })).toBeVisible();
+  await expect(page).toHaveURL(`${CENTRAL}/`);
+  await page.goto(`${CENTRAL}/manage`);
   await expect(again).toContainText('Sign in to continue');
+  await expect(page).toHaveURL(`${CENTRAL}/login`);
+});
+
+test('everyone lands on the front page, and signing in leads to the manage page', async ({ page }) => {
+  const problems: string[] = [];
+  page.on('console', (message) => message.type() === 'error' && problems.push(message.text()));
+  page.on('request', (request) => new URL(request.url()).origin === CENTRAL || problems.push(request.url()));
+  await page.goto(CENTRAL);
+  await expect(page.getByRole('link', { name: 'Email us' })).toHaveAttribute('href', 'mailto:sales@example.com?subject=Billboard');
+  expect(await page.evaluate(async () => (await document.fonts.load('700 20px Montserrat')).length)).toBe(1);
+  for (const image of await page.getByRole('img').all()) {
+    await image.scrollIntoViewIfNeeded();
+    await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  }
+  for (const width of [320, 390, 861, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${width} pixels wide`).toBeLessThanOrEqual(0);
+  }
+  expect(problems).toEqual([]);
+
+  await signIn(page, 'demo', 'demo password');
+  await expect(page).toHaveURL(`${CENTRAL}/manage`);
+  // The front page is for everyone, and its button takes someone who is signed in straight on.
+  await page.goto(CENTRAL);
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(`${CENTRAL}/manage`);
+  await expect(button(page, 'Publish')).toBeEnabled();
 });
 
 async function signIn(page: Page, username: string, password: string) {
-  await page.goto(CENTRAL);
+  await page.goto(`${CENTRAL}/login`);
   await page.getByLabel('Username').fill(username);
   await page.getByLabel('Password').fill(password);
   await button(page, 'Sign in').click();
@@ -223,5 +256,5 @@ test('an administrator adds a customer, suspends and reinstates them, and resets
   await page.getByLabel('Status').selectOption('cancelled');
   await expect(page.getByText('No customer matches.')).toBeVisible();
   await button(page, 'Sign out boss').click();
-  await expect(page.getByRole('dialog', { name: 'Sign in' })).toBeVisible();
+  await expect(page).toHaveURL(`${CENTRAL}/`);
 });

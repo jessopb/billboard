@@ -12,6 +12,7 @@ import { InputError } from './errors.ts';
 import { MB, usedBytes } from './files.ts';
 import { BUNDLE_LIMITS } from './limits.ts';
 import { readActive } from './revisions.ts';
+import { addSitePages } from './sitePages.ts';
 
 /** Screens check in every 10 seconds; this allows for a few missed ones. */
 const ONLINE_MS = 45_000;
@@ -40,6 +41,10 @@ export interface CentralOptions {
   sampleDir: string;
   fontsDir: string;
   web?: WebOptions;
+  /** The public front page. Needs `web`. */
+  siteDir?: string;
+  /** Where that page sends people who want to buy. */
+  contactEmail?: string;
   /** The kiosk software to offer, if the build signed any. */
   downloadsDir?: string;
   /** Turn off when every screen is prepared with a setup key. Unknown devices then get nothing. */
@@ -59,7 +64,7 @@ const deviceToken = (request: FastifyRequest) => {
 };
 
 /** The central service: the same Studio for several customers, plus the screens that follow them. */
-export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, downloadsDir, pairingCodes = true, reserveBytes = 2048 * MB }: CentralOptions) {
+export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, siteDir, contactEmail, downloadsDir, pairingCodes = true, reserveBytes = 2048 * MB }: CentralOptions) {
   const accounts = new Accounts(dataDir);
   for (const { id } of accounts.customers()) await prepareDataDir(accounts.dataDirOf(id), sampleDir);
   const codes = new PairingCodes();
@@ -73,6 +78,7 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, downl
   // Behind a reverse proxy on the same machine or private network, use the visitor's real address.
   const app = await buildBase({ fontsDir, web, trustProxy: 'loopback, linklocal, uniquelocal', bodyLimit: SMALL_BODY });
   app.addHook('onClose', () => accounts.close());
+  if (web && siteDir) await addSitePages(app, { siteDir, studioDir: web.studioDir, contactEmail });
   app.get('/api/health', async () => ({ ok: true }));
   const installer = downloadsDir ? await addDownloadRoutes(app, downloadsDir) : false;
   app.decorateRequest('customerId', '');

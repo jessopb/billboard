@@ -11,10 +11,12 @@ Run every command from this folder, `deploy/server/d.ry/billboard`. Keep the nam
 ```bash
 make config     # asks for the domain name and the administrator's login
 make install    # also creates the administrator, if nobody has a login yet
-make open       # sign in
+make open       # opens the front page; choose Sign in
 ```
 
 You also need Node on this computer.
+
+Visitors see a [public front page](../../../../docs/CENTRAL.md#the-front-page). To let them contact you, set `BILLBOARD_CONTACT_EMAIL` in `.env_<context>_<instance>`, then run `make install`.
 
 `make config` also makes a key that signs the kiosk software Studio offers under **Screens > Download Kiosk**. Keep a private backup of the settings file: [kiosks refuse updates signed with another key](../../../../docs/CENTRAL.md#offer-the-kiosk-software). To add the key to an existing instance, run `node ../../release-key.mjs .env_<context>_<instance>` and `make install`.
 

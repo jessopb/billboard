@@ -19,7 +19,7 @@ export default defineConfig({
     {
       command: 'echo "demo password" | node dist/central.js add demo && echo "boss password" | node dist/central.js add-admin boss && exec node dist/central.js',
       url: 'http://localhost:3112/api/health',
-      env: { BILLBOARD_DATA_DIR: `${dataDir}-central`, BILLBOARD_PORT: '3112' },
+      env: { BILLBOARD_DATA_DIR: `${dataDir}-central`, BILLBOARD_PORT: '3112', BILLBOARD_CONTACT_EMAIL: 'sales@example.com' },
     },
     {
       command: 'node dist/server.js',

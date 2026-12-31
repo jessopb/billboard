@@ -14,6 +14,7 @@ services:
       - TZ=${DEFAULT_TIMEZONE:-Etc/UTC}
       - BILLBOARD_ALLOWED_HOSTS=${BILLBOARD_TRAEFIK_HOST}
       - BILLBOARD_PAIRING_CODES=${BILLBOARD_PAIRING_CODES:-on}
+      - BILLBOARD_CONTACT_EMAIL=${BILLBOARD_CONTACT_EMAIL:-}
     volumes:
       - data:/data
     read_only: true

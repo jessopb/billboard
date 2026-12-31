@@ -49,6 +49,14 @@ Point the proxy at `127.0.0.1:3000`. It must:
 
 If the proxy itself runs in Docker, connect both to one Docker network instead and use port 3000 of the `billboard` service.
 
+### The front page
+
+Everyone who opens the server's address sees a public page about Billboard. **Sign in** there leads to `/login`, and from there to `/manage`: Studio for customers, the Customers page for administrators. Bookmark `/manage` to skip the front page; it asks you to sign in when needed.
+
+Set `BILLBOARD_CONTACT_EMAIL` in `deploy/server/.env` to the address for people who want to buy. Everyone can see it. Without it, the page has no contact button.
+
+The page is in `site/`: plain HTML and CSS, without scripts or anything from other servers. Change it there and build again. Parts between `<!--contact-->` and `<!--/contact-->` only show when there is an address. A standalone Billboard or kiosk has no front page, and opens Studio straight away.
+
 ### Offer the kiosk software
 
 The server can offer new kiosks everything they need, so you can set one up with a single command. For that it needs a key to sign the software with. Make one, then build again. In `deploy/server`:

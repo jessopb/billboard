@@ -6,4 +6,10 @@ export function reload(): void {
   location.reload();
 }
 
+/** To the front page after signing out. Going back must not show the slides again. */
+export function goHome(): void {
+  onPurpose = true;
+  location.replace('/');
+}
+
 export const isReloading = () => onPurpose;
