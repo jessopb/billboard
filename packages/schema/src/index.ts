@@ -21,11 +21,20 @@ export const slideSchema = z.object({
   backgroundVideo: videoPathSchema.optional(),
 });
 
+const colourSchema = z.string().regex(/^#[0-9a-f]{6}$/i);
+
+export const DEFAULT_BRAND_FONT = 'Montserrat';
+/** What new slides from the built-in templates look like. Slides that exist never change with it. */
+export const brandSchema = z.object({ main: colourSchema, accent: colourSchema, font: z.string().min(1).max(60) });
+export type Brand = z.infer<typeof brandSchema>;
+
 export const projectSchema = z.object({
   schemaVersion: z.literal(1),
   id: z.string().min(1),
   title: z.string().min(1),
   canvas: canvasSchema,
+  /** The templates' own colours when absent. */
+  brand: brandSchema.optional(),
   /** Playback order. Each ID matches one slide inside the editor document. */
   slides: z
     .array(slideSchema)

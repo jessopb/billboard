@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Device, Project, Slide, SlideContent, Template } from '@billboard/schema';
+import type { Brand, Device, Project, Slide, SlideContent, Template } from '@billboard/schema';
 import { buildSlideDocument } from '@billboard/renderer';
 import { exportBundle, filesBase, importBundle, loadDraft, loadProject, loadScreens, publish, saveProject, saveTemplate, signOut, uploadImage, uploadVideo } from './api.ts';
 import { createSlideEditor, type EditorState, type SlideEditor } from './editor/index.ts';
@@ -23,6 +23,7 @@ export function App({ username, onPassword = () => {} }: { username?: string; on
   const [project, setProject] = useState<Project | null>(null);
   /** Apart from `project`, as changing that starts the editor again. */
   const [title, setTitle] = useState('');
+  const [brand, setBrand] = useState<Brand>();
   const [slides, setSlides] = useState<Slide[]>([]);
   const [openId, setOpenId] = useState('');
   const [state, setState] = useState<EditorState>({ layers: [], selected: null });
@@ -46,6 +47,7 @@ export function App({ username, onPassword = () => {} }: { username?: string; on
 
   const show = useCallback((loaded: Project) => {
     setTitle(loaded.title);
+    setBrand(loaded.brand);
     setSlides(loaded.slides);
     setOpenId(loaded.slides[0]!.id);
     setProject(loaded);
@@ -113,7 +115,7 @@ export function App({ username, onPassword = () => {} }: { username?: string; on
 
   useEffect(() => editor.current?.showBackground(openedSlide ?? {}), [project, openedSlide]);
 
-  const currentProject = (): Project => ({ ...project!, title, slides, editorDocument: editor.current!.getDocument() });
+  const currentProject = (): Project => ({ ...project!, title, brand, slides, editorDocument: editor.current!.getDocument() });
   const save = async () => {
     await editor.current?.finishEditing();
     await run({ doing: 'Saving…', done: 'Saved', brief: true, failed: 'Not saved' }, async (saved) => {
@@ -225,7 +227,7 @@ export function App({ username, onPassword = () => {} }: { username?: string; on
     await editor.current?.finishEditing();
     await run({ doing: 'Saving the template…', failed: 'Template not saved' }, async () => {
       const content = editor.current!.exportSlides().find(({ id }) => id === openId)!;
-      await saveTemplate({ name, content, project: { ...project!, title: name, slides: [openedSlide!], editorDocument: editor.current!.getSlide(openId) } });
+      await saveTemplate({ name, content, project: { ...project!, title: name, brand: undefined, slides: [openedSlide!], editorDocument: editor.current!.getSlide(openId) } });
       setChoosing(true);
     });
   };
@@ -298,7 +300,7 @@ export function App({ username, onPassword = () => {} }: { username?: string; on
       {screens && <Screens onClose={() => { setScreens(false); setRound((n) => n + 1); }} />}
       {storage && <Storage onVersions={() => setHistory(true)} onClose={() => setStorage(false)} />}
       {history && <Versions onClose={() => { setHistory(false); setRound((n) => n + 1); void checkDraft(); }} />}
-      {choosing && project && <Gallery canvas={project.canvas} onChoose={addSlide} onClose={() => setChoosing(false)} />}
+      {choosing && project && <Gallery canvas={project.canvas} brand={brand} onBrand={(next) => { setBrand(next); edited(); }} onChoose={addSlide} onClose={() => setChoosing(false)} />}
       {preview && project && <Preview {...preview} canvas={project.canvas} onClose={() => setPreview(null)} />}
     </div>
   );

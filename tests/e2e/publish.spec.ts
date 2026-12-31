@@ -471,6 +471,43 @@ test('templates: start from a built-in one, change its picture, and keep it as y
   await expect(gallery.getByRole('button', { name: 'Weekly <offer>', exact: true })).toHaveCount(0);
 });
 
+test('brand colours change the built-in templates, for new slides only', async ({ page, context }) => {
+  await page.goto('/');
+  const gallery = page.getByRole('dialog', { name: 'Add a slide' });
+  const root = page.frameLocator('main iframe.gjs-frame').locator('.slide-root');
+  const background = () => root.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await expect(root).toBeVisible();
+  const before = await background();
+  await button(page, 'Add slide').click();
+  await button(page, 'Brand colours…').click();
+  await button(page, 'Forest').click();
+  await gallery.getByLabel(/^Main colour/).fill('#5b2a86');
+  await gallery.getByLabel('Heading font').selectOption('Oswald');
+  // The old picture stays until the new one is ready.
+  await expect(gallery.getByRole('button', { name: 'Big headline' }).locator('iframe')).toHaveCount(1);
+  await expect(gallery.getByRole('button', { name: 'Big headline' }).locator('iframe').last().contentFrame().locator('.slide-root')).toHaveCSS('background-color', 'rgb(91, 42, 134)');
+  await gallery.screenshot({ path: 'test-results/brand.png' });
+  await gallery.getByRole('button', { name: 'Big headline' }).click();
+  await expect.poll(background).toBe('rgb(91, 42, 134)');
+  await page.getByRole('navigation', { name: 'Slides' }).getByRole('listitem').first().getByRole('button').click();
+  await expect.poll(background).toBe(before);
+
+  // Kept with the presentation, and published like any other slide.
+  await button(page, 'Publish').click();
+  await expect(page.getByRole('status')).toHaveText('Published');
+  const { manifest } = await (await context.request.get('/api/active')).json();
+  expect(await (await context.request.get(`/revisions/${manifest.revisionId}/${manifest.slides.at(-1).path}`)).text()).toContain('#5b2a86');
+  await page.reload();
+  await expect(page.getByRole('status')).toHaveText('Published');
+  await button(page, 'Add slide').click();
+  await button(page, 'Brand colours…').click();
+  await expect(gallery.getByLabel(/^Main colour/)).toHaveValue('#5b2a86');
+  await expect(gallery.getByLabel('Heading font')).toHaveValue('Oswald');
+  await button(page, 'Original').click();
+  await gallery.getByRole('button', { name: 'Big headline' }).click();
+  await expect.poll(background).toBe('rgb(201, 40, 62)');
+});
+
 test('an earlier version can be put back on the TV, and old ones deleted', async ({ page, context }) => {
   await page.goto('/');
   const send = async (colour: string) => {

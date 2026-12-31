@@ -87,5 +87,6 @@ export interface SlideEditor {
 }
 
 export { SHAPES } from './shapes.ts';
-export { BUILT_IN_TEMPLATES } from './templates.ts';
+export { READY_MADE_BRANDS } from './brand.ts';
+export { builtInTemplates } from './templates.ts';
 export { createGrapesEditor as createSlideEditor } from './grapes.ts';

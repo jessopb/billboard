@@ -1,24 +1,30 @@
-import { useEffect, useRef, useState } from 'react';
-import { Trash2, X } from 'lucide-react';
-import type { CanvasSize, Template } from '@billboard/schema';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { Palette, Trash2, X } from 'lucide-react';
+import type { Brand, CanvasSize, Template } from '@billboard/schema';
 import { deleteTemplate, loadTemplates } from './api.ts';
-import { BUILT_IN_TEMPLATES } from './editor/index.ts';
+import { BrandPanel } from './BrandPanel.tsx';
+import { builtInTemplates } from './editor/index.ts';
 import { Thumbnail } from './Thumbnail.tsx';
 
 const EMPTY = { id: 'blank', html: '', css: '' };
 
 interface Props {
   canvas: CanvasSize;
+  brand?: Brand;
+  onBrand(brand?: Brand): void;
   /** Without a template, the new slide is empty. */
   onChoose(template?: Template): void;
   onClose(): void;
 }
 
 /** Where a new slide starts from. The slide is a copy, so templates can change or go without affecting it. */
-export function Gallery({ canvas, onChoose, onClose }: Props) {
+export function Gallery({ canvas, brand, onBrand, onChoose, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [own, setOwn] = useState<Template[]>([]);
   const [problem, setProblem] = useState('');
+  const [branding, setBranding] = useState(false);
+  const shown = useDeferredValue(brand);
+  const builtIn = useMemo(() => builtInTemplates(shown), [shown]);
   useEffect(() => {
     dialog.current!.showModal();
     loadTemplates().then(setOwn, (error: Error) => setProblem(`Your templates could not be loaded: ${error.message}`));
@@ -46,11 +52,13 @@ export function Gallery({ canvas, onChoose, onClose }: Props) {
       <div>
         <div className="heading">
           <h2>Add a slide</h2>
+          <button aria-expanded={branding} onClick={() => setBranding(!branding)}><Palette />Brand colours…</button>
           <button className="quiet icon" aria-label="Close" onClick={() => dialog.current?.close()}><X /></button>
         </div>
+        {branding && <BrandPanel {...{ brand, onBrand }} />}
         <ul>
           <li>{choice('Blank')}</li>
-          {BUILT_IN_TEMPLATES.map((template) => <li key={template.id}>{choice(template.name, template)}</li>)}
+          {builtIn.map((template) => <li key={template.id}>{choice(template.name, template)}</li>)}
         </ul>
         <h3>Your templates</h3>
         {problem && <p role="alert">{problem}</p>}
