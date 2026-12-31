@@ -72,12 +72,12 @@ export function TopBar({ title, ready, busy, status, hasVideo, editor, username,
         <button className="quiet icon" disabled={!ready} aria-label="Redo" title="Redo (Ctrl+Shift+Z)" onClick={() => editor.current?.redo()}><Redo2 /></button>
       </div>
 
-      <p className={`status ${status.tone}`} role="status">{status.text}</p>
+      <p className={`status ${status.tone}`} role="status" title={status.text}>{status.text}</p>
 
-      <div className="group">
-        {username && <button className="quiet" onClick={on.onScreens}><Tv />Screens</button>}
-        <a className="button quiet" href="/player/" target="_blank" rel="noreferrer" title="Open the player in a new tab"><MonitorPlay />Player</a>
-        <button className="quiet" disabled={!ready} onClick={on.onPreview}><Play />Preview</button>
+      <div className="group compact">
+        {username && <button className="quiet" title="Screens" onClick={on.onScreens}><Tv /><span>Screens</span></button>}
+        <a className="button quiet" href="/player/" target="_blank" rel="noreferrer" title="Open the player in a new tab"><MonitorPlay /><span>Player</span></a>
+        <button className="quiet" title="Preview this slide" disabled={!ready} onClick={on.onPreview}><Play /><span>Preview</span></button>
       </div>
       <div className="group">
         <button disabled={busy || !ready} onClick={on.onSave}><Save />Save</button>
