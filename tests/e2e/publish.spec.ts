@@ -295,9 +295,9 @@ test('a background video plays behind the slide, on screen only, and offline', a
 
   await addBlank(page);
   await setSeconds(page, 2);
-  await page.getByLabel('Video file', { exact: true }).setInputFiles({ name: 'bad.mp4', mimeType: 'video/mp4', buffer: Buffer.from('nope') });
+  await page.getByLabel('Background video file', { exact: true }).setInputFiles({ name: 'bad.mp4', mimeType: 'video/mp4', buffer: Buffer.from('nope') });
   await expect(page.getByRole('status')).toHaveText(/^Video not added: This browser can't play/);
-  await page.getByLabel('Video file', { exact: true }).setInputFiles({ name: 'loop.webm', mimeType: 'video/webm', buffer: Buffer.from(bytes) });
+  await page.getByLabel('Background video file', { exact: true }).setInputFiles({ name: 'loop.webm', mimeType: 'video/webm', buffer: Buffer.from(bytes) });
   await expect(button(page, 'Remove video')).toBeVisible();
   const inEditor = page.frameLocator('main iframe.gjs-frame').locator('video');
   await expect.poll(() => inEditor.evaluate((video: HTMLVideoElement) => !video.paused && video.readyState >= 2)).toBe(true);
@@ -571,8 +571,11 @@ test('a load that gets stuck is tried again', async ({ page, context }) => {
   await player.clock.fastForward(50_000);
   await expect(player.locator('.slide')).toHaveCount(0);
   await player.clock.fastForward(11_000);
-  await player.clock.fastForward(4_000);
-  await expect(player.locator('.showing')).toHaveCount(1);
+  // The Player only starts waiting for the next try once the first has failed, so one jump could come too early.
+  await expect.poll(async () => {
+    await player.clock.fastForward(4_000);
+    return player.locator('.showing').count();
+  }).toBe(1);
   expect(asked).toBeGreaterThan(1);
 });
 
@@ -615,6 +618,16 @@ test('unsaved work is never lost quietly, and the status says what is published'
   await page.reload();
   await expect(status).toHaveText('Saved, not published');
   await expect(page.getByRole('region', { name: 'Layers' }).getByRole('button', { name: /Fresh bread/ })).toBeVisible();
+
+  // The name is part of the draft.
+  page.removeAllListeners('dialog');
+  page.once('dialog', (dialog) => dialog.accept('  Winter offers '));
+  await button(page, 'Sample presentation, rename').click();
+  await expect(status).toHaveText('Unsaved changes');
+  await button(page, 'Save').click();
+  await expect(status).toHaveText('Saved, not published');
+  await page.reload();
+  await expect(button(page, 'Winter offers, rename')).toBeVisible();
 
   // Saving again without a change, after publishing, still matches what is published.
   await button(page, 'Publish').click();

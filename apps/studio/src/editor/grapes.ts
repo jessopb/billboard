@@ -3,6 +3,7 @@ import 'grapesjs/dist/css/grapes.min.css';
 import './editor.css';
 import { SLIDE_ROOT_CLASS, slideBackgroundCss, slideBaseCss, styleBackgroundVideo } from '@billboard/renderer';
 import { ELEMENT_TYPES, kindOf, registerElements } from './elements.ts';
+import { freeSpot, lightness, needsWhiteText } from './placing.ts';
 import { SHAPES, shapeOf } from './shapes.ts';
 import { fixSnapping } from './snapping.ts';
 import type { SlideBackground } from '@billboard/schema';
@@ -139,6 +140,8 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
 
   /** Placed beside the slide in the canvas, so it is never part of the editor document. */
   let background: SlideBackground = {};
+  /** The background picture once more, to see how light it is. */
+  let backdrop: { src: string; image: HTMLImageElement } | undefined;
   function drawBackground(): void {
     const el = root().getEl();
     const body = el?.ownerDocument.body;
@@ -151,6 +154,11 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
       body.append(style);
     }
     style.textContent = slideBackgroundCss(background);
+    const picture = background.backgroundImage;
+    if (picture !== backdrop?.src) {
+      backdrop = picture ? { src: picture, image: new Image() } : undefined;
+      if (backdrop) backdrop.image.src = picture!;
+    }
 
     const src = background.backgroundVideo;
     const shown = body.querySelector<HTMLVideoElement>('video[data-background]');
@@ -228,6 +236,22 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
     prepareRoot();
     emitState();
     onEdit();
+  }
+
+  /** How light the slide is at a point, below any text. */
+  function lightnessAt(x: number, y: number): number {
+    const frame = root().getEl()!.ownerDocument;
+    const colourOf = (el: Element) => (frame.defaultView!.getComputedStyle(el).backgroundColor.match(/[\d.]+/g) ?? []).map(Number);
+    for (const el of frame.elementsFromPoint(x, y)) {
+      const kind = kindOf(find(el.id)?.get('type') ?? '');
+      if (kind === 'image') return averageLightness(el as HTMLImageElement);
+      const [red, green, blue, alpha = 1] = colourOf(el);
+      if (kind === 'shape' && alpha > 0.5) return lightness(red!, green!, blue!);
+    }
+    const video = frame.querySelector<HTMLVideoElement>('video[data-background]');
+    if (video ?? backdrop) return averageLightness(video ?? backdrop!.image);
+    const [red = 255, green = 255, blue = 255] = colourOf(root().getEl()!);
+    return lightness(red, green, blue);
   }
 
   function addElement(kind: ElementKind, width: number, height: number | null, props: object, style: object = {}): void {
@@ -353,7 +377,17 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
         };
       }),
 
-    addText: () => addElement('text', 800, null, { components: [{ type: 'textnode', content: 'Double-click to edit' }] }, { 'font-size': '72px' }),
+    addText() {
+      const size = { width: 800, height: 86 };
+      const taken = elements().flatMap((component) => {
+        const el = component.getEl();
+        return el ? [{ x: el.offsetLeft, y: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight }] : [];
+      });
+      const { x, y } = freeSpot(canvas, size, taken);
+      const behind = [0.05, 0.25, 0.5, 0.75, 0.95].map((part) => lightnessAt(x + size.width * part, y + size.height / 2));
+      const style = { left: `${x}px`, top: `${y}px`, 'font-size': '72px', ...(needsWhiteText(behind) ? { color: '#ffffff' } : {}) };
+      addElement('text', size.width, null, { components: [{ type: 'textnode', content: 'Double-click to edit' }] }, style);
+    },
     addShape(id) {
       const { width, height, style } = SHAPES.find((shape) => shape.id === id)!;
       addElement('shape', width, height, {}, { 'background-color': '#f2c14e', ...style });
@@ -449,6 +483,26 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
       editor.destroy();
     },
   };
+}
+
+/** Of a whole picture or video frame. One that hasn't loaded counts as medium, where white text reads best. */
+function averageLightness(source: HTMLImageElement | HTMLVideoElement): number {
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [16, 16];
+  const context = canvas.getContext('2d')!;
+  try {
+    context.drawImage(source, 0, 0, 16, 16);
+  } catch {
+    return 0.15;
+  }
+  const { data } = context.getImageData(0, 0, 16, 16);
+  let [sum, seen] = [0, 0];
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3]! < 128) continue;
+    sum += lightness(data[i]!, data[i + 1]!, data[i + 2]!);
+    seen += 1;
+  }
+  return seen ? sum / seen : 0.15;
 }
 
 function toHex(color: string): string {

@@ -21,6 +21,8 @@ const CHECK_SCREENS_MS = 10_000;
 /** `username` is set on the central service, where Studio also manages screens. */
 export function App({ username, onPassword = () => {} }: { username?: string; onPassword?(): void }) {
   const [project, setProject] = useState<Project | null>(null);
+  /** Apart from `project`, as changing that starts the editor again. */
+  const [title, setTitle] = useState('');
   const [slides, setSlides] = useState<Slide[]>([]);
   const [openId, setOpenId] = useState('');
   const [state, setState] = useState<EditorState>({ layers: [], selected: null });
@@ -43,6 +45,7 @@ export function App({ username, onPassword = () => {} }: { username?: string; on
   const editor = useRef<SlideEditor | null>(null);
 
   const show = useCallback((loaded: Project) => {
+    setTitle(loaded.title);
     setSlides(loaded.slides);
     setOpenId(loaded.slides[0]!.id);
     setProject(loaded);
@@ -110,7 +113,7 @@ export function App({ username, onPassword = () => {} }: { username?: string; on
 
   useEffect(() => editor.current?.showBackground(openedSlide ?? {}), [project, openedSlide]);
 
-  const currentProject = (): Project => ({ ...project!, slides, editorDocument: editor.current!.getDocument() });
+  const currentProject = (): Project => ({ ...project!, title, slides, editorDocument: editor.current!.getDocument() });
   const save = async () => {
     await editor.current?.finishEditing();
     await run({ doing: 'Saving…', done: 'Saved', brief: true, failed: 'Not saved' }, async (saved) => {
@@ -168,6 +171,12 @@ export function App({ username, onPassword = () => {} }: { username?: string; on
       editor.current?.select(null);
     });
 
+  const rename = () => {
+    const name = prompt('Name this presentation', title)?.trim().slice(0, 80);
+    if (!name || name === title) return;
+    setTitle(name);
+    edited();
+  };
   const leave = async () => {
     if (unsaved && !confirm('Sign out without saving your changes?')) return;
     await run({ doing: 'Signing out…', failed: 'Not signed out' }, async () => {
@@ -252,12 +261,11 @@ export function App({ username, onPassword = () => {} }: { username?: string; on
   return (
     <div className="studio">
       <TopBar
-        title={project?.title ?? 'Billboard'}
+        title={project ? title : 'Billboard'}
         ready={Boolean(project)}
-        hasVideo={Boolean(videoUrl)}
         {...{ busy, status, editor }}
+        onRename={rename}
         onImage={addImage}
-        onVideo={addVideo}
         onImport={importFile}
         onExport={exportPublished}
         username={username}
