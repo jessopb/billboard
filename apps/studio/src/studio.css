@@ -81,8 +81,16 @@ header .group + .group { border-left: 1px solid var(--line); padding-left: 12px;
   .studio > header .status.failed { position: absolute; z-index: 2; top: 64px; left: 50%; translate: -50% 0; width: max-content; max-width: 560px; padding: 10px 14px; display: block; text-align: left; background: var(--panel); border: 1px solid #ff7a6b; border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.4); pointer-events: none; }
   .status.failed + .group { margin-left: auto; }
 }
-.menu { inset: 50px 12px auto auto; margin: 0; padding: 6px; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 30px rgb(0 0 0 / 0.45); }
+/* Opens a menu, unlike the buttons with a picture, which do something at once. */
+.opens { gap: 3px; padding: 0 7px 0 10px; color: var(--muted); }
+.opens svg { width: 14px; height: 14px; }
+.opens:hover, .opens:has(+ .menu:popover-open) { color: var(--text); background: var(--control); }
+.menu { inset: 50px auto auto 16px; margin: 0; padding: 6px; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 30px rgb(0 0 0 / 0.45); }
 .menu:popover-open { display: grid; }
+/* Right below its button, where the browser can do that. */
+@supports (position-area: bottom span-right) {
+  .menu { inset: auto; margin-top: 4px; position-area: bottom span-right; position-try-fallbacks: flip-inline; }
+}
 .menu button, .menu .button { justify-content: start; }
 
 nav { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
