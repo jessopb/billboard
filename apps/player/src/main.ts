@@ -9,13 +9,24 @@ const message = document.getElementById('message')!;
 const pairingNote = document.getElementById('pairing')!;
 interface Pairing { code: string | null; host: string }
 
-/** Only while the central server doesn't know this screen. It never interrupts the slides. */
+/** Only while the central server doesn't know this screen. Large with nothing to play, and a note in the corner otherwise: it never interrupts the slides. */
 function showPairing(pairing?: Pairing | null): void {
   if (!pairing) return pairingNote.replaceChildren();
   if (!pairing.code) return pairingNote.replaceChildren(`This screen isn't linked to an account at ${pairing.host}`);
   const code = document.createElement('b');
   code.textContent = pairing.code;
-  pairingNote.replaceChildren(`Add this screen at ${pairing.host}, under Screens`, code);
+  const line = (className: string, ...parts: (string | Node)[]) => {
+    const element = document.createElement('p');
+    element.className = className;
+    element.append(...parts);
+    return element;
+  };
+  const strong = (text: string) => Object.assign(document.createElement('strong'), { textContent: text });
+  pairingNote.replaceChildren(
+    line('note', `Add this screen at ${pairing.host}, under Screens`),
+    line('steps', 'To use this screen, sign in at ', strong(pairing.host), document.createElement('br'), 'Choose ', strong('Screens'), ' and enter this code'),
+    code,
+  );
 }
 
 interface Show { manifest: Manifest; slides: MountedSlide[]; release(): void }
@@ -126,6 +137,7 @@ function play(index: number): void {
   }
   old?.release();
   message.style.display = 'none';
+  document.body.classList.add('playing');
   setTimeout(() => play((index + 1) % slides.length), manifest.slides[index]!.durationMs);
 }
 

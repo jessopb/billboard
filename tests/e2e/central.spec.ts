@@ -20,6 +20,12 @@ test('sign in, add a kiosk, publish to it, and survive being signed out', async 
   const note = kiosk.locator('#pairing');
   await expect(note).toContainText('Add this screen at localhost:3112', { timeout: 15_000 });
   const code = await note.locator('b').textContent();
+  // Nothing to play yet, so the code fills the screen, with what to do.
+  await expect(note.getByText('Choose Screens and enter this code')).toBeVisible();
+  const large = (await note.locator('b').boundingBox())!;
+  const tv = kiosk.viewportSize()!;
+  expect(large.width).toBeGreaterThan(tv.width / 2);
+  expect(Math.abs(large.x + large.width / 2 - tv.width / 2)).toBeLessThan(2);
 
   // The tested build is not signed, so the server offers no kiosk software until told otherwise.
   await button(page, 'Screens').click();

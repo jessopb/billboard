@@ -12,7 +12,15 @@
       .slide { pointer-events: none; }
       #pairing { position: fixed; z-index: 1; right: 2vw; bottom: 2vw; padding: 1vw 1.5vw; border-radius: 0.6vw; background: rgb(0 0 0 / 0.8); color: #fff; font: 1.3vw system-ui, sans-serif; }
       #pairing b { display: block; font: 700 3vw ui-monospace, monospace; letter-spacing: 0.1em; }
-      #pairing:empty { display: none; }
+      #pairing p { margin: 0; }
+      #pairing .steps { display: none; }
+      /* With nothing to show yet, linking the screen is all there is to do, so make it readable from across the room. */
+      body:not(.playing) #pairing { inset: 0; box-sizing: border-box; display: grid; place-content: center; justify-items: center; gap: 4vh; padding: 4vw; border-radius: 0; background: #000; font-size: min(2.6vw, 4.6vh); text-align: center; }
+      body:not(.playing) #pairing .steps { display: block; color: #ccc; line-height: 1.6; }
+      body:not(.playing) #pairing .steps strong { color: #fff; }
+      body:not(.playing) #pairing .note { display: none; }
+      body:not(.playing) #pairing b { font-size: min(11vw, 20vh); }
+      #pairing:empty, body:not(.playing) #pairing:empty { display: none; }
       .slide { visibility: hidden; }
       .slide.showing { visibility: visible; }
       #message { display: grid; place-content: center; height: 100%; color: #aaa; font: 3vw system-ui, sans-serif; text-align: center; }
