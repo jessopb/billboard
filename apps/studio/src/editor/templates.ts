@@ -1,4 +1,5 @@
-import type { SlideBackground, Template } from '@billboard/schema';
+import type { Brand, SlideBackground, Template } from '@billboard/schema';
+import { lookOf, type Look } from './brand.ts';
 
 /**
  * The built-in slide templates, for a 1920×1080 slide. They use only bundled fonts and the
@@ -76,35 +77,50 @@ function template(id: string, name: string, background: SlideBackground, items: 
   };
 }
 
-export const BUILT_IN_TEMPLATES: Template[] = [
-  template('headline', 'Big headline', { backgroundColor: '#c9283e' }, [
-    text('BIG SALE', 120, 270, 1680, 'Oswald', 330, WHITE, { ...BOLD, ...CENTRE }),
-    text('This week only', 120, 720, 1680, 'Montserrat', 84, '#ffe3c2', CENTRE),
-  ]),
-  template('product', 'Product and price', { backgroundColor: '#fff6e9' }, [
-    picture(0, 0, 960, 1080),
-    text('Product name', 1060, 190, 760, 'Montserrat', 92, '#22252b', BOLD),
-    text('A short line about why it is worth buying.', 1060, 450, 740, 'Montserrat', 46, '#5b6069', { 'line-height': '1.4' }),
-    text('19.99', 1060, 650, 760, 'Oswald', 230, '#c9283e', BOLD),
-  ]),
-  template('picture-text', 'Picture and text', { backgroundColor: '#12343b' }, [
-    text('Tell people something good', 130, 300, 820, 'Merriweather', 100, WHITE, BOLD),
-    text('Add a detail or two here.', 130, 620, 820, 'Montserrat', 50, '#f2c14e'),
-    picture(1060, 140, 720, 800),
-  ]),
-  template('price-list', 'Menu or price list', { backgroundColor: '#201c18' }, [
-    text('Our menu', 160, 90, 1600, 'Lobster', 150, '#f2c14e', CENTRE),
-    text('First item\nSecond item\nThird item\nFourth item\nFifth item', 260, 370, 1000, 'Montserrat', 64, WHITE, LIST),
-    text('3.50\n4.25\n4.75\n5.50\n6.00', 1260, 370, 400, 'Montserrat', 64, '#f2c14e', { ...LIST, ...RIGHT, ...BOLD }),
-  ]),
-  template('hours', 'Opening hours', { backgroundColor: '#f3ecdf' }, [
-    shape(0, 0, 40, 1080, '#2f6f5e'),
-    text('Opening hours', 180, 130, 1560, 'Merriweather', 130, '#2f6f5e', BOLD),
-    text('Monday to Friday\nSaturday\nSunday', 180, 450, 900, 'Montserrat', 76, '#2b2b2b', LIST),
-    text('9 to 6\n10 to 5\nClosed', 1140, 450, 600, 'Montserrat', 76, '#2b2b2b', { ...LIST, ...RIGHT, ...BOLD }),
-  ]),
-  template('full-picture', 'Full-screen picture', { backgroundImage: PLACEHOLDER }, [
-    shape(0, 820, 1920, 260, '#16191d'),
-    text('Your caption goes here', 120, 890, 1680, 'Montserrat', 92, WHITE, BOLD),
-  ]),
-];
+/** How wide each font's bold letters are, so a heading in another font still fits its place. */
+const WIDTH: Record<string, number> = { Oswald: 0.45, Lobster: 0.45, Arimo: 0.6, Merriweather: 0.64, Montserrat: 0.68 };
+
+/** The built-in templates in a brand's colours, or else in colours of their own. */
+export function builtInTemplates(brand?: Brand): Template[] {
+  const look = brand && lookOf(brand);
+  const c = (own: string, role: Exclude<keyof Look, 'font'>) => look?.[role] ?? own;
+  const heading = (content: string, x: number, y: number, width: number, font: string, size: number, color: string, more: Style = {}): Item => {
+    if (!look) return text(content, x, y, width, font, size, color, more);
+    const fitted = Math.round(size * Math.min(1, WIDTH[font]! / (WIDTH[look.font] ?? 0.68)));
+    // Lobster has one weight, and a made-up bold looks smudged.
+    const { 'font-weight': weight, ...others } = more;
+    return text(content, x, y, width, look.font, fitted, color, { ...others, ...(weight && look.font !== 'Lobster' ? { 'font-weight': weight } : {}) });
+  };
+  return [
+    template('headline', 'Big headline', { backgroundColor: c('#c9283e', 'main') }, [
+      heading('BIG SALE', 120, 270, 1680, 'Oswald', 330, c(WHITE, 'onMain'), { ...BOLD, ...CENTRE }),
+      text('This week only', 120, 720, 1680, 'Montserrat', 84, c('#ffe3c2', 'onMainToo'), CENTRE),
+    ]),
+    template('product', 'Product and price', { backgroundColor: c('#fff6e9', 'paper') }, [
+      picture(0, 0, 960, 1080),
+      heading('Product name', 1060, 190, 760, 'Montserrat', 92, c('#22252b', 'ink'), BOLD),
+      text('A short line about why it is worth buying.', 1060, 450, 740, 'Montserrat', 46, c('#5b6069', 'soft'), { 'line-height': '1.4' }),
+      heading('19.99', 1060, 650, 760, 'Oswald', 230, c('#c9283e', 'onPaperToo'), BOLD),
+    ]),
+    template('picture-text', 'Picture and text', { backgroundColor: c('#12343b', 'main') }, [
+      heading('Tell people something good', 130, 300, 820, 'Merriweather', 100, c(WHITE, 'onMain'), BOLD),
+      text('Add a detail or two here.', 130, 620, 820, 'Montserrat', 50, c('#f2c14e', 'onMainToo')),
+      picture(1060, 140, 720, 800),
+    ]),
+    template('price-list', 'Menu or price list', { backgroundColor: c('#201c18', 'night') }, [
+      heading('Our menu', 160, 90, 1600, 'Lobster', 150, c('#f2c14e', 'onNightToo'), CENTRE),
+      text('First item\nSecond item\nThird item\nFourth item\nFifth item', 260, 370, 1000, 'Montserrat', 64, c(WHITE, 'onNight'), LIST),
+      text('3.50\n4.25\n4.75\n5.50\n6.00', 1260, 370, 400, 'Montserrat', 64, c('#f2c14e', 'onNightToo'), { ...LIST, ...RIGHT, ...BOLD }),
+    ]),
+    template('hours', 'Opening hours', { backgroundColor: c('#f3ecdf', 'paper') }, [
+      shape(0, 0, 40, 1080, c('#2f6f5e', 'main')),
+      heading('Opening hours', 180, 130, 1560, 'Merriweather', 130, c('#2f6f5e', 'onPaperToo'), BOLD),
+      text('Monday to Friday\nSaturday\nSunday', 180, 450, 900, 'Montserrat', 76, c('#2b2b2b', 'ink'), LIST),
+      text('9 to 6\n10 to 5\nClosed', 1140, 450, 600, 'Montserrat', 76, c('#2b2b2b', 'ink'), { ...LIST, ...RIGHT, ...BOLD }),
+    ]),
+    template('full-picture', 'Full-screen picture', { backgroundImage: PLACEHOLDER }, [
+      shape(0, 820, 1920, 260, c('#16191d', 'main')),
+      heading('Your caption goes here', 120, 890, 1680, 'Montserrat', 92, c(WHITE, 'onMain'), BOLD),
+    ]),
+  ];
+}

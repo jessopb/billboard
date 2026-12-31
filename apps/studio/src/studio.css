@@ -134,6 +134,9 @@ aside .back { justify-self: start; height: 26px; margin-left: -8px; padding: 0 8
 .gallery::backdrop { background: rgb(0 0 0 / 0.55); }
 .gallery > div { display: grid; gap: 14px; padding: 16px 20px 24px; }
 .gallery h2 { font-size: 15px; }
+.brand { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 8px; }
+.brand .own { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); align-items: end; gap: 12px 24px; }
+.swatch { width: 26px; height: 14px; border-radius: 3px; outline: 1px solid rgb(255 255 255 / 0.25); }
 .gallery h3 { margin-top: 8px; font-size: 13px; }
 .gallery ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; }
 .gallery li { position: relative; }

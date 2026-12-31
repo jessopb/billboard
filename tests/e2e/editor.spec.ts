@@ -2,6 +2,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, test, type Browser, type Page, type TestInfo } from '@playwright/test';
 import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
+import { FONT_FAMILIES } from '@billboard/fonts';
+import { buildSlideDocument } from '@billboard/renderer';
+import { builtInTemplates } from '../../apps/studio/src/editor/templates.ts';
 
 const sample = readFileSync('fixtures/sample/project.json', 'utf8');
 const FRAME = 'main iframe.gjs-frame';
@@ -391,4 +394,29 @@ test('new text is readable where it lands, and covers nothing', async ({ page })
   await page.getByLabel(/^Colour/).fill('#1b2a4a');
   await button(page, 'Add text').click();
   await expect.poll(colour).toBe(white);
+});
+
+test('the text in every built-in template fits its place in every heading font', async ({ page }) => {
+  await page.goto('/help.html');
+  const problems: string[] = [];
+  for (const font of [undefined, ...FONT_FAMILIES]) {
+    for (const { name, project, content } of builtInTemplates(font === undefined ? undefined : { main: '#1f5c46', accent: '#f4d58d', font })) {
+      await page.setContent(buildSlideDocument(content, project.canvas, project.slides[0]!, 'http://localhost:3110/'), { waitUntil: 'load' });
+      const found = await page.evaluate(async () => {
+        await document.fonts.ready;
+        const words = [...document.querySelectorAll<HTMLElement>('.slide-root > div')].filter((el) => el.textContent).map((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return { text: el.textContent!, box: el.getBoundingClientRect(), ink: range.getBoundingClientRect() };
+        });
+        const over = words.filter(({ box, ink }) => ink.width > box.width + 1 || ink.bottom > 1080).map(({ text }) => `${text} is too wide or low`);
+        for (const [i, a] of words.entries()) {
+          for (const b of words.slice(i + 1)) if (a.ink.left < b.ink.right && b.ink.left < a.ink.right && a.ink.top < b.ink.bottom && b.ink.top < a.ink.bottom) over.push(`${a.text} overlaps ${b.text}`);
+        }
+        return over;
+      });
+      problems.push(...found.map((problem) => `${font} ${name}: ${problem}`));
+    }
+  }
+  expect(problems).toEqual([]);
 });

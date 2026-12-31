@@ -7,7 +7,10 @@ import { checkEditorDocument, listFonts, listImages } from '@billboard/editor-do
 import { FONT_FAMILIES } from '@billboard/fonts';
 import { projectSchema } from '@billboard/schema';
 import { buildApp } from '../../apps/api/src/app.ts';
-import { BUILT_IN_TEMPLATES } from '../../apps/studio/src/editor/templates.ts';
+import { contrast, lookOf, READY_MADE_BRANDS } from '../../apps/studio/src/editor/brand.ts';
+import { builtInTemplates } from '../../apps/studio/src/editor/templates.ts';
+
+const BUILT_IN_TEMPLATES = builtInTemplates();
 
 let app: Awaited<ReturnType<typeof buildApp>>;
 let dir: string;
@@ -28,6 +31,25 @@ test.each(BUILT_IN_TEMPLATES)('the built-in template "$name" is valid and works 
   expect(listFonts(project.editorDocument).filter((name) => !(FONT_FAMILIES as readonly string[]).includes(name))).toEqual([]);
   for (const name of [...listImages(project.editorDocument), project.slides[0]!.backgroundImage ?? []].flat()) expect(existsSync(path.join(dir, name))).toBe(true);
   expect(content.html + content.css).not.toMatch(/https?:/);
+});
+
+test('built-in templates follow a brand, and stay readable whatever its colours', () => {
+  const colours = ['#000000', '#ffffff', '#808080', '#ff0000', '#ffff00', '#00ff00', '#0000ff', '#ff66cc', '#c9283e', '#12343b'];
+  const brands = [...READY_MADE_BRANDS, ...colours.flatMap((main) => colours.map((accent) => ({ main, accent, font: 'Oswald' })))];
+  for (const brand of brands) {
+    const look = lookOf(brand);
+    for (const [text, background] of [['onMain', 'main'], ['onMainToo', 'main'], ['ink', 'paper'], ['soft', 'paper'], ['onPaperToo', 'paper'], ['onNight', 'night'], ['onNightToo', 'night']] as const) {
+      expect(contrast(look[text], look[background]), `${text} for ${JSON.stringify(brand)}`).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+  for (const { project, content } of READY_MADE_BRANDS.flatMap(builtInTemplates)) {
+    projectSchema.parse(project);
+    checkEditorDocument(project);
+    // Only the brand's colours are left.
+    expect(JSON.stringify(project) + content.css).not.toMatch(/#c9283e|#2f6f5e|#201c18/);
+  }
+  expect(projectSchema.safeParse({ ...BUILT_IN_TEMPLATES[0]!.project, brand: { main: 'red;}', accent: '#ffffff', font: 'Arimo' } }).success).toBe(false);
+  expect(lookOf({ main: '#12343b', accent: '#f2c14e', font: 'Unknown' }).font).toBe('Montserrat');
 });
 
 test('templates are saved, listed by name and deleted', async () => {
