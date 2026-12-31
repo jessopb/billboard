@@ -160,7 +160,15 @@ aside .back { justify-self: start; height: 26px; margin-left: -8px; padding: 0 8
 .screens form.short { grid-template-columns: 1fr auto; }
 .setup { display: grid; gap: 8px; padding: 12px; border-radius: 8px; background: var(--desk); }
 .screens summary { cursor: pointer; font-weight: 600; }
-.screens details .setup { margin-top: 10px; }
+.screens details > :not(summary) { margin-top: 10px; }
+.screens .primary { justify-self: start; }
+.deleted:not(:empty) { display: flex; align-items: center; gap: 4px; margin: 6px 12px 0; padding: 4px 4px 4px 10px; border-radius: 6px; background: var(--control); }
+.deleted span { flex: 1; }
+.deleted button { padding: 0 6px; }
+.deleted .icon { width: 28px; }
+.copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; }
+.copy button { grid-column: 2; grid-row: 1; }
+.copy pre { grid-column: 1; grid-row: 1; }
 .setup pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.6 ui-monospace, monospace; user-select: all; }
 .admin { max-width: 1000px; margin: 0 auto; padding: 0 24px 48px; display: grid; gap: 16px; }
 .admin header { padding: 12px 0; }
@@ -192,7 +200,10 @@ progress { width: 100%; accent-color: var(--accent); }
 @media (hover: none) { .gallery .remove { opacity: 1; } }
 
 .preview { width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #000; overflow: hidden; }
-.preview button { position: absolute; right: 16px; top: 16px; }
+.preview > .controls { position: absolute; right: 16px; top: 16px; display: flex; align-items: center; gap: 4px; padding: 5px; border-radius: 9px; background: rgb(19 21 23 / 0.8); }
+.preview .controls span { padding: 0 8px; font-variant-numeric: tabular-nums; }
+.preview > div:not(.controls) { visibility: hidden; }
+.preview > .showing:not(.controls) { visibility: visible; }
 
 @media (min-width: 1101px) {
   .studio > header .status:not(:empty) { min-width: 112px; }

@@ -43,6 +43,8 @@ export interface EditorOptions {
   document: EditorDocument;
   onState(state: EditorState): void;
   onEdit(): void;
+  /** Undo was asked for, but the open slide has nothing left to undo. */
+  onNothingToUndo(): void;
   /** Keys pressed inside the canvas, which don't reach the rest of Studio. */
   onKey(event: KeyboardEvent): void;
 }

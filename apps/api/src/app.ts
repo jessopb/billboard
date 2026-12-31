@@ -47,9 +47,12 @@ export async function prepareDataDir(dataDir: string, sampleDir: string): Promis
 /** Slides, as Studio sends them. */
 export const MAX_JSON_BYTES = 10 * MB;
 
+/** Enough for the largest import on a slow line. Without a limit, a stalled upload would keep its place and its disk space forever. */
+const REQUEST_MS = 60 * 60_000;
+
 /** What the local and the central service have in common: errors, uploads, and the web apps. */
 export async function buildBase({ fontsDir, web, trustProxy = false, bodyLimit = MAX_JSON_BYTES }: { fontsDir: string; web?: WebOptions; trustProxy?: boolean | string; bodyLimit?: number }) {
-  const app = Fastify({ bodyLimit, trustProxy });
+  const app = Fastify({ bodyLimit, trustProxy, requestTimeout: REQUEST_MS });
   app.setErrorHandler((error: Error & { statusCode?: number }, _request, reply) => {
     if (error instanceof z.ZodError) return reply.code(400).send({ error: 'Invalid data.', issues: error.issues });
     if (error instanceof EditorDocumentError) return reply.code(400).send({ error: error.message });
@@ -78,6 +81,12 @@ export async function buildBase({ fontsDir, web, trustProxy = false, bodyLimit =
       if (!hosts.has(request.host.replace(/:\d+$/, ''))) return reply.code(403).send({ error: 'This address is not allowed.' });
     });
   }
+
+  app.addHook('onRequest', async (request) => {
+    // Another website must not be able to act through the browser of someone who can use this one.
+    const { origin } = request.headers;
+    if (origin && !['GET', 'HEAD'].includes(request.method) && URL.parse(origin)?.host !== request.host) throw new InputError('This request came from another website.', 403);
+  });
 
   app.decorateRequest('dataDir', '');
   app.decorateRequest('room', Infinity);

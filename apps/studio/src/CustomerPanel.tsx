@@ -1,3 +1,4 @@
+import { CopyText } from './CopyText.tsx';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
 import type { CustomerDetails, CustomerStatus, NewLogin } from '@billboard/schema';
@@ -11,7 +12,7 @@ export function Handoff({ login }: { login: NewLogin }) {
   return (
     <div className="setup" role="group" aria-label={`Login for ${login.username}`}>
       <p>Give this to the customer. The password is not shown again, and has to be changed at the next sign-in.</p>
-      <pre>{`${location.origin}/login\nUsername: ${login.username}\nPassword: ${login.password}`}</pre>
+      <CopyText label="Login" text={`${location.origin}/login\nUsername: ${login.username}\nPassword: ${login.password}`} />
     </div>
   );
 }

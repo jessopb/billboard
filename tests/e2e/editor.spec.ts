@@ -58,7 +58,7 @@ async function resize(page: Page, handle: string, dx: number, dy: number) {
 
 async function exportedHtml(page: Page) {
   await button(page, 'Preview').click();
-  const html = await page.getByRole('dialog', { name: 'Preview' }).getByTitle('Slide').getAttribute('srcdoc');
+  const html = await page.getByRole('dialog', { name: 'Preview' }).locator('.showing iframe').getAttribute('srcdoc');
   await button(page, 'Close').click();
   return html!;
 }
@@ -419,4 +419,33 @@ test('the text in every built-in template fits its place in every heading font',
     }
   }
   expect(problems).toEqual([]);
+});
+
+test('Preview plays all slides in order, from the open one', async ({ page }) => {
+  await open(page);
+  for (const [seconds, colour] of [['1', '#ff0000'], ['60', '#0000ff']] as const) {
+    await addBlank(page);
+    await page.getByLabel('Seconds on screen').fill(seconds);
+    await page.getByLabel(/^Colour/).fill(colour);
+  }
+  await button(page, '2. Slide 2').click();
+  await button(page, 'Preview').click();
+  const preview = page.getByRole('dialog', { name: 'Preview' });
+  const background = () => preview.frameLocator('.showing iframe').locator('.slide-root').evaluate((el) => getComputedStyle(el).backgroundColor);
+  await expect(preview).toContainText('2 of 3');
+  expect(await background()).toBe('rgb(255, 0, 0)');
+  // Its second passes, and the next one stays longer.
+  await expect(preview).toContainText('3 of 3');
+  expect(await background()).toBe('rgb(0, 0, 255)');
+  await page.keyboard.press('ArrowRight');
+  await expect(preview).toContainText('1 of 3');
+  await button(page, 'Next slide').click();
+  await button(page, 'Pause').click();
+  await page.waitForTimeout(1500);
+  await expect(preview).toContainText('2 of 3');
+  await page.screenshot({ path: 'test-results/preview.png' });
+  await button(page, 'Play').click();
+  await expect(preview).toContainText('3 of 3');
+  await page.keyboard.press('Escape');
+  await expect(preview).toHaveCount(0);
 });

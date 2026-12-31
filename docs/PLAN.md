@@ -28,7 +28,7 @@ The owner asked for the full path early, so 1.2 and the core of M2 and M3 were b
 - [x] **2.1 Renderer.** Slides in locked-down iframes, scaled in proportion and letterboxed.
 - [x] **2.2 Player.** Loops the active revision. It loads every slide first, so playback continues with the network off (tested).
 - [x] **2.3 Slide management.** Add, delete, reorder and set durations. Undo covers only the open slide.
-- [ ] **2.4 Preview.** Studio previews the open slide only. Add a full preview with timing, and a screenshot comparison with the Player.
+- [ ] **2.4 Preview.** Studio plays all slides as they are now, with their timing. Still to do: a screenshot comparison with the Player.
 
 ## M3. Publishing and persistence
 
@@ -78,7 +78,7 @@ Guide in `docs/CENTRAL.md`. Tested on one computer; not yet deployed anywhere.
 ## M7. Production packaging
 
 - [x] **7.1 Container for the central service**, with install, update, backup and restore steps in `docs/CENTRAL.md`. Verified on this computer, including restoring a backup.
-- [x] **7.1b Kiosk software from the server.** The server's build packs and signs it, and **Screens > Download Kiosk** shows one command that installs it. Guide in `docs/NUC.md`.
+- [x] **7.1b Kiosk software from the server.** The server's build packs and signs it, and **Screens > Add a screen > Set up a new kiosk computer** shows one command that installs it. Guide in `docs/NUC.md`.
   - Not yet checked: a real NUC with a TV, and a real HTTPS address.
 - [ ] **7.2 First real deployment**, behind HTTPS. Needs the owner's go-ahead and a domain.
 - [ ] **7.3 The whole path on real hardware:** edit, publish, download, play offline.

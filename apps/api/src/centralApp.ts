@@ -83,11 +83,6 @@ export async function buildCentralApp({ dataDir, sampleDir, fontsDir, web, siteD
   const installer = downloadsDir ? await addDownloadRoutes(app, downloadsDir) : false;
   app.decorateRequest('customerId', '');
   app.decorateRequest('whileWorking', null);
-  app.addHook('onRequest', async (request) => {
-    // Another website must not be able to act for someone who is signed in here.
-    const { origin } = request.headers;
-    if (origin && !['GET', 'HEAD'].includes(request.method) && URL.parse(origin)?.host !== request.host) throw new InputError('This request came from another website.', 403);
-  });
 
   // Secure cookies need HTTPS, which only a local try-out does without.
   const cookie = (request: FastifyRequest, value: string, maxAge: number) =>

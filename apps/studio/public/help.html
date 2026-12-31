@@ -39,8 +39,8 @@
         <li>Select a slide, then add text, an image or a shape. Select an item to change its properties. With nothing selected, you can give the slide a background colour, picture or video. <strong>Shape</strong> offers stars, arrows, speech bubbles and more; you can change one into another later.</li>
         <li>Under <strong>Add slide</strong>, <strong>Brand colours…</strong> puts the built-in templates in your own colours and heading font. Slides you already have stay as they are.</li>
         <li>Choose the name at the top left to rename the presentation.</li>
-        <li>Use <strong>Preview</strong> to check your edits. Choose <strong>Save</strong> to keep a draft while the current presentation keeps playing.</li>
-        <li>Choose <strong>Publish</strong> when you’re ready to change what viewers see. Open <strong>Player</strong> to check the published presentation. Connected kiosks download it automatically.</li>
+        <li>Use <strong>Preview</strong> to play all your slides as they are now. A deleted slide can come back with <strong>Undo</strong> below the slides. Choose <strong>Save</strong> to keep a draft while the current presentation keeps playing.</li>
+        <li>Choose <strong>Publish</strong> when you’re ready to change what viewers see. Open <strong>View live</strong> to check the published presentation. Connected kiosks download it automatically.</li>
         <li>The top bar says how things stand: <strong>Unsaved changes</strong>, <strong>Saved, not published</strong> or <strong>Published</strong>. With an account, it also says how many of your screens are showing it. Press Ctrl+S to save.</li>
       </ol>
       <p>For a backup, choose <strong>File → Export published</strong>. The ZIP contains the published version, so publish any edits you want to include first.</p>
@@ -49,13 +49,13 @@
       <h2>Connect a kiosk</h2>
       <p>Use a 64-bit Intel or AMD computer with Ubuntu Server, internet access and a user who can run <code>sudo</code>. On Ubuntu Desktop, starting the Player automatically replaces the desktop.</p>
       <ol>
-        <li>Sign in to the central server as the customer who owns the presentation. Open <strong>Screens → Download Kiosk</strong>.</li>
+        <li>Sign in to the central server as the customer who owns the presentation. Open <strong>Screens → Add a screen → Set up a new kiosk computer</strong>.</li>
         <li>Check the server address before running the displayed command on the kiosk. The first installation runs the server’s script as root and trusts its signing key.</li>
-        <li>After installation, run <code>sudo reboot</code>. Enter the TV’s code and a screen name under <strong>Screens</strong>, then choose <strong>Add screen</strong>.</li>
+        <li>After installation, run <code>sudo reboot</code>. Enter the TV’s code and a screen name under <strong>Screens → Add a screen</strong>, then choose <strong>Add screen</strong>.</li>
         <li>Publish a presentation and check that the TV displays it. The kiosk keeps playing its downloaded copy when offline.</li>
       </ol>
       <h3>If pairing codes are disabled</h3>
-      <p>Under <strong>Screens</strong>, enter a name and choose <strong>Get setup key</strong>. On the kiosk, edit <code>/etc/billboard/billboard.env</code> with sudo. Set the server and setup key using the two lines shown, replacing existing values. Keep the key private. Run <code>sudo systemctl restart billboard</code>.</p>
+      <p>Under <strong>Screens → Add a screen → Prepare a kiosk without a code</strong>, enter a name and choose <strong>Get setup key</strong>. On the kiosk, edit <code>/etc/billboard/billboard.env</code> with sudo. Set the server and setup key using the two lines shown, replacing existing values. Keep the key private. Run <code>sudo systemctl restart billboard</code>.</p>
       <h3>Update the kiosk software</h3>
       <p>On a kiosk installed from the server, run <code>sudo /opt/billboard/current/update.sh</code>. This checks the release against the key saved at installation. Publishing slides does not update the software.</p>
       <h3>Check a kiosk that misbehaves</h3>
@@ -83,7 +83,7 @@ curl -fsS https://billboard.example.com/downloads/billboard-linux-x64.sha256</co
       <h2>Troubleshooting</h2>
       <h3>I can’t find Screens</h3>
       <p>Open the central server in a browser and sign in as a customer. Administrators manage customers, and standalone Studio edits the local presentation.</p>
-      <h3>Download Kiosk is missing</h3>
+      <h3>“Set up a new kiosk computer” is missing</h3>
       <p>Ask the operator to check the build architecture and signing settings. ARM builds and builds without keys omit downloads. For an older instance with no keys, back up its settings, then run <code>node ../../release-key.mjs PATH_TO_INSTANCE_ENV</code> from the d.ry Billboard folder with the actual settings path. Run <code>make install</code> again and recheck the download URLs.</p>
       <h3>The kiosk can’t reach the installer</h3>
       <p>Check DNS and the HTTPS certificate from the kiosk network. If Traefik restricts IP addresses, include the kiosk’s network. The installer needs access without a browser login.</p>

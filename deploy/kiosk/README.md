@@ -4,7 +4,7 @@ Runs Billboard on a store computer and shows the Player full screen from startup
 
 ## Install
 
-If your central Billboard server offers it, use the command under **Screens > Download Kiosk** in Studio there instead. It does all of this, and links the kiosk.
+If your central Billboard server offers it, use the command under **Screens > Add a screen > Set up a new kiosk computer** in Studio there instead. It does all of this, and links the kiosk.
 
 You need a 64-bit Intel or AMD computer with Ubuntu, and internet during installation. From the unpacked release:
 

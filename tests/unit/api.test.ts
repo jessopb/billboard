@@ -65,6 +65,15 @@ test('serves Studio, the Player and the API together, on allowed hostnames only'
   for (const host of ['evil.example', 'localhost.evil.example', 'evil.example:3000']) expect((await get('/api/project', host)).statusCode, host).toBe(403);
 });
 
+test('another website cannot use the local service through the browser, and nothing can stall it forever', async () => {
+  const app = await buildApp({ dataDir, sampleDir: 'fixtures/sample', fontsDir: 'packages/fonts/files' });
+  const payload = (await app.inject('/api/project')).json();
+  const save = (origin?: string) => app.inject({ method: 'PUT', url: '/api/project', headers: { host: 'localhost:3000', ...(origin && { origin }) }, payload });
+  for (const origin of ['https://evil.example', 'http://localhost:4000', 'null']) expect((await save(origin)).statusCode, origin).toBe(403);
+  for (const origin of ['http://localhost:3000', undefined]) expect((await save(origin)).statusCode, origin).toBe(200);
+  expect(app.server.requestTimeout).toBeGreaterThan(0);
+});
+
 test('knows whether the saved draft is what is published', async () => {
   const app = await buildApp({ dataDir, sampleDir: 'fixtures/sample', fontsDir: 'packages/fonts/files' });
   const draft = async () => (await app.inject('/api/draft')).json();

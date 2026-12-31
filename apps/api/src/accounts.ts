@@ -107,6 +107,8 @@ export class Accounts {
     this.#dataDir = dataDir;
     mkdirSync(dataDir, { recursive: true });
     this.#db = new DatabaseSync(path.join(dataDir, 'central.db'), { timeout: 5000 });
+    // It holds password hashes. The files SQLite puts next to it get the same permissions.
+    chmodSync(path.join(dataDir, 'central.db'), 0o600);
     this.#db.exec('PRAGMA journal_mode = WAL');
     this.#keepCopy();
     // In one transaction, as a command may open a new database at the same time as the service.

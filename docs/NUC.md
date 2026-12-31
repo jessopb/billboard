@@ -11,7 +11,7 @@ The NUC runs one local service (Studio, Player and API on port 3000) and shows t
 
 ## Install from your central server
 
-If you run a [central server](CENTRAL.md) that [offers the kiosk software](CENTRAL.md#offer-the-kiosk-software), the NUC can get everything from there. In Studio, open **Screens > Download Kiosk**, and run the command it shows on the NUC:
+If you run a [central server](CENTRAL.md) that [offers the kiosk software](CENTRAL.md#offer-the-kiosk-software), the NUC can get everything from there. In Studio, open **Screens > Add a screen > Set up a new kiosk computer**, and run the command it shows on the NUC:
 
 ```bash
 curl -fsSL https://billboard.example.com/downloads/install.sh | sudo bash -s -- https://billboard.example.com
