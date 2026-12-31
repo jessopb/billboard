@@ -38,7 +38,8 @@ describe('the watchdog', () => {
       .replaceAll('/run/billboard', path.join(dir, 'run/billboard'));
     script = path.join(dir, 'watchdog.sh');
     await writeFile(script, text);
-    uptime = Number.parseFloat((await readFile('/proc/uptime', 'utf8')).split(' ')[0]!);
+    // Whole seconds, as systemd's times never have a fraction and rounding would add one.
+    uptime = Number.parseInt(await readFile('/proc/uptime', 'utf8'), 10);
     await mkdir(path.join(dir, 'etc/billboard'), { recursive: true });
     await writeFile(path.join(dir, 'etc/billboard/billboard.env'), 'BILLBOARD_PORT=3000\n');
     // The exact commands watchdog.sh runs; keep in step with it.
