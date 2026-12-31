@@ -366,3 +366,29 @@ test('shapes come in many kinds, and one can be changed into another', async ({ 
   await expect.poll(() => layers(page)).toContain('Star');
   await page.locator('aside').screenshot({ path: 'test-results/shape-settings.png' });
 });
+
+test('new text is readable where it lands, and covers nothing', async ({ page }) => {
+  await open(page);
+  const colour = () => slide(page).locator('.gjs-selected').evaluate((el) => getComputedStyle(el).color);
+  const [white, black] = ['rgb(255, 255, 255)', 'rgb(17, 17, 17)'];
+  // The sample is dark, with a picture on the right.
+  for (let i = 0; i < 2; i++) {
+    await button(page, 'Add text').click();
+    expect(await colour()).toBe(white);
+  }
+  const boxes = await slide(page).locator('.slide-root > *:not(#backdrop)').evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON()));
+  expect(boxes).toHaveLength(5);
+  for (const [i, a] of boxes.entries()) {
+    for (const b of boxes.slice(i + 1)) expect(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, JSON.stringify([a, b])).toBe(true);
+  }
+
+  await addBlank(page);
+  await button(page, 'Add text').click();
+  expect(await colour()).toBe(black);
+  await button(page, 'Slide settings').click();
+  // Until then, Colour is still the text's own.
+  await expect(page.getByLabel('Seconds on screen')).toBeVisible();
+  await page.getByLabel(/^Colour/).fill('#1b2a4a');
+  await button(page, 'Add text').click();
+  await expect.poll(colour).toBe(white);
+});

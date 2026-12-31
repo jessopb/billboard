@@ -53,6 +53,7 @@ export interface SlideEditor {
   getDocument(): EditorDocument;
   /** Every slide, in no particular order. Playback order belongs to the project. */
   exportSlides(): SlideContent[];
+  /** In a free place on the slide, in black or white, whichever reads better there. */
   addText(): void;
   /** One of `SHAPES`. */
   addShape(id: string): void;

@@ -1,6 +1,6 @@
 import { HelpMenu } from './HelpMenu.tsx';
 import type { ReactNode, RefObject } from 'react';
-import { ChevronDown, Download, HardDrive, History, Image, KeyRound, LogOut, MonitorPlay, Play, Redo2, Save, Shapes, Tv, Type, Undo2, Upload, Video } from 'lucide-react';
+import { ChevronDown, Download, HardDrive, History, Image, KeyRound, LogOut, MonitorPlay, Play, Redo2, Save, Shapes, Tv, Type, Undo2, Upload } from 'lucide-react';
 import { FileButton } from './FileButton.tsx';
 import { ShapeButtons } from './ShapeButtons.tsx';
 import type { SlideEditor } from './editor/index.ts';
@@ -11,10 +11,9 @@ interface Props {
   ready: boolean;
   busy: boolean;
   status: Status;
-  hasVideo: boolean;
   editor: RefObject<SlideEditor | null>;
+  onRename(): void;
   onImage(file: File): void;
-  onVideo(file: File): void;
   onImport(file: File): void;
   onExport(): void;
   onVersions(): void;
@@ -31,14 +30,14 @@ interface Props {
 export const IMAGE_TYPES = 'image/png,image/jpeg,image/gif,image/webp';
 export const VIDEO_TYPES = 'video/mp4,video/webm,.mp4,.webm';
 
-export function TopBar({ title, ready, busy, status, hasVideo, editor, username, ...on }: Props) {
+export function TopBar({ title, ready, busy, status, editor, username, ...on }: Props) {
   const add = (label: string, icon: ReactNode, onClick: () => void) => (
     <button className="quiet" disabled={!ready} aria-label={`Add ${label.toLowerCase()}`} onClick={onClick}>{icon}{label}</button>
   );
   return (
     <header>
       <div className="title">
-        <h1>{title}</h1>
+        <h1>{ready ? <button className="quiet" title={`Rename "${title}"`} aria-label={`${title}, rename`} onClick={on.onRename}>{title}</button> : title}</h1>
         {username && <p title={`Signed in as ${username}`}>Signed in as {username}</p>}
       </div>
 
@@ -66,9 +65,6 @@ export function TopBar({ title, ready, busy, status, hasVideo, editor, username,
         <div id="shape-menu" popover="auto" className="menu shapes" role="group" aria-label="Shapes" onClick={(e) => e.target !== e.currentTarget && e.currentTarget.hidePopover()}>
           <ShapeButtons verb="Add" onChoose={(id) => editor.current?.addShape(id)} />
         </div>
-        <FileButton className="quiet" label={hasVideo ? 'Replace video' : 'Add video'} inputLabel="Video file" accept={VIDEO_TYPES} disabled={!ready || busy} onFile={on.onVideo}>
-          <Video />Video
-        </FileButton>
       </div>
 
       <div className="group" role="group" aria-label="History">
