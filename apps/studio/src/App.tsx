@@ -5,7 +5,7 @@ import { exportBundle, filesBase, importBundle, loadDraft, loadProject, loadScre
 import { createSlideEditor, type EditorState, type SlideEditor } from './editor/index.ts';
 import { Gallery } from './Gallery.tsx';
 import { Inspector } from './Inspector.tsx';
-import { reload } from './leaving.ts';
+import { goHome } from './leaving.ts';
 import { Preview } from './Preview.tsx';
 import { reachOf } from './screenStatus.ts';
 import { Screens } from './Screens.tsx';
@@ -172,7 +172,7 @@ export function App({ username, onPassword = () => {} }: { username?: string; on
     if (unsaved && !confirm('Sign out without saving your changes?')) return;
     await run({ doing: 'Signing out…', failed: 'Not signed out' }, async () => {
       await signOut();
-      reload();
+      goHome();
     });
   };
 

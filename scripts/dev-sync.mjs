@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
-const central = { ...process.env, BILLBOARD_DATA_DIR: path.join(root, 'data/sync-central'), BILLBOARD_PORT: '3200', BILLBOARD_ALLOWED_HOSTS: '' };
+const central = { ...process.env, BILLBOARD_DATA_DIR: path.join(root, 'data/sync-central'), BILLBOARD_PORT: '3200', BILLBOARD_ALLOWED_HOSTS: '', BILLBOARD_CONTACT_EMAIL: 'sales@example.com' };
 const kiosk = { ...process.env, BILLBOARD_DATA_DIR: path.join(root, 'data/sync-kiosk'), BILLBOARD_PORT: '3300', BILLBOARD_ALLOWED_HOSTS: '', BILLBOARD_SERVER: 'http://localhost:3200', BILLBOARD_SETUP_KEY: '' };
 const node = ['--disable-warning=ExperimentalWarning'];
 
@@ -14,7 +14,8 @@ const stop = () => children.forEach((child) => child.kill());
 for (const child of children) child.on('exit', stop);
 process.on('SIGINT', stop).on('SIGTERM', stop);
 console.log(`
-Studio on the server:  http://localhost:3200   (demo / demo password)
+The front page:        http://localhost:3200
+Studio on the server:  http://localhost:3200/login   (demo / demo password)
 The kiosk's screen:    http://localhost:3300/player/?screen
 Press Ctrl+C to stop both.
 `);

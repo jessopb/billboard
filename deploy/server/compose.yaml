@@ -16,6 +16,8 @@ services:
       BILLBOARD_ALLOWED_HOSTS: ${BILLBOARD_HOSTNAME:?Set BILLBOARD_HOSTNAME in deploy/server/.env}
       # Set to off when every kiosk is prepared with a setup key.
       BILLBOARD_PAIRING_CODES: ${BILLBOARD_PAIRING_CODES:-on}
+      # Shown to everyone on the front page, for people who want to buy.
+      BILLBOARD_CONTACT_EMAIL: ${BILLBOARD_CONTACT_EMAIL:-}
     volumes:
       - data:/data
     ports:

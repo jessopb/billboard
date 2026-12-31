@@ -5,6 +5,7 @@ import { Accounts } from './accounts.ts';
 import { prepareDataDir } from './app.ts';
 import { buildCentralApp } from './centralApp.ts';
 import { listen } from './listen.ts';
+import { contactProblem } from './sitePages.ts';
 
 /** The central service, and the commands that manage who can sign in. Runs from the built `dist/` folder. */
 const here = import.meta.dirname;
@@ -28,10 +29,13 @@ async function askPassword(): Promise<string> {
 
 async function serve(): Promise<void> {
   const port = Number(process.env.BILLBOARD_PORT ?? 3000);
+  const contactEmail = process.env.BILLBOARD_CONTACT_EMAIL?.trim();
   const app = await buildCentralApp({
     dataDir: dataDir!,
     sampleDir,
     fontsDir: path.join(here, 'fonts'),
+    siteDir: path.join(here, 'site'),
+    contactEmail,
     downloadsDir: path.join(here, 'downloads'),
     pairingCodes: process.env.BILLBOARD_PAIRING_CODES !== 'off',
     web: {
@@ -42,6 +46,8 @@ async function serve(): Promise<void> {
   });
   await listen(app, port, process.env.BILLBOARD_HOST);
   console.log(`Billboard central service: port ${port}, ${app.accounts.customers().length} customers (data in ${dataDir})`);
+  const problem = contactProblem(contactEmail);
+  if (problem) console.log(problem);
 }
 
 /** The service may have been started only a moment ago. */

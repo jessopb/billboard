@@ -173,6 +173,7 @@ progress { width: 100%; accent-color: var(--accent); }
 .login::backdrop { background: rgb(0 0 0 / 0.6); }
 .login form, .login .stack { display: grid; gap: 14px; }
 .login h1 { font-size: 20px; }
+.login .home { justify-self: center; color: var(--muted); }
 [role='alert'] { color: #ff9d92; }
 .notice { padding: 24px; }
 @media (max-width: 560px) { .screens form { grid-template-columns: 1fr; } }

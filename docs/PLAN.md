@@ -90,6 +90,7 @@ Customers pay by invoice, outside Billboard. No public sign-up or card payments 
 - [x] **8.2 Customers page.** Add, suspend, reinstate and cancel customers, reset passwords, and see their screens and storage. Suspended screens keep playing. People change their own password.
 - [x] **8.3 Plans and limits.** Screens and storage per customer, renewal dates as reminders, and a way for customers to free up space. The administrator sets the numbers per customer; the owner still has to decide them.
 - [ ] **8.4 Permanent deletion.** After agreeing how long to keep data.
+- [x] **8.5 Public front page.** The server opens on a page about Billboard, with sign-in at `/login` and everything else at `/manage`. Needs a contact address from the owner before it goes live.
 
 ## Main risks
 

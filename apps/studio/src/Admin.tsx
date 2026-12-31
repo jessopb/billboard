@@ -1,4 +1,5 @@
 import { HelpMenu } from './HelpMenu.tsx';
+import { goHome } from './leaving.ts';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { KeyRound, LogOut, Plus } from 'lucide-react';
 import type { Customer, CustomerStatus, NewLogin } from '@billboard/schema';
@@ -41,7 +42,7 @@ export function Admin({ username, onPassword }: { username: string; onPassword()
         <h1>Customers</h1>
         <HelpMenu />
         <button className="quiet" onClick={onPassword}><KeyRound />Change password…</button>
-        <button className="quiet" onClick={() => signOut().then(() => location.reload(), (error: Error) => setProblem(error.message))}><LogOut />Sign out {username}</button>
+        <button className="quiet" onClick={() => signOut().then(goHome, (error: Error) => setProblem(error.message))}><LogOut />Sign out {username}</button>
       </header>
       <div className="filters">
         <input type="search" aria-label="Search customers" placeholder="Search" value={search} onChange={(event) => setSearch(event.target.value)} />
