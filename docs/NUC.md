@@ -42,9 +42,29 @@ sha256sum -c billboard-linux-x64.sha256
 
 Then continue with step 2 below.
 
-## Install Ubuntu and the kiosk without anyone typing
+## Install Ubuntu and the kiosk without anyone typing (experimental)
+
+**Experimental:** a whole installation has not been tested yet. Try it on a spare computer first.
 
 For a computer that only needs a USB stick, power, a network (cable or Wi-Fi) and the TV. It needs a central server that offers the kiosk software. **It erases the computer's disk.**
+
+### With a stick that already has Ubuntu Server 26.04
+
+Make the file, in this repository on your own Linux computer. It asks for a password for the maintenance account, `billboard-admin`:
+
+```bash
+deploy/installer/make-installer.sh --server https://billboard.example.com \
+  --ssh-key ~/.ssh/id_ed25519.pub --out autoinstall.yaml
+```
+
+Then, depending on the stick:
+
+- **You can add files to it** (made with Rufus in ISO mode, for example): copy `autoinstall.yaml` to its top folder, next to `casper`.
+- **It is read-only** (made with Startup Disk Creator, balenaEtcher or `dd`): use a second stick, formatted as FAT32 with the label `CIDATA`. Copy the file onto it with the name `user-data`, without an extension, and add an empty file named `meta-data`. Leave both sticks in.
+
+Start the computer from the Ubuntu stick. The installer asks once whether to continue with the autoinstall; type `yes`. To skip that question too, press `e` in the first menu, add the word `autoinstall` before `---` on the line that starts with `linux`, and press F10. When the computer has turned off, continue with step 4 below.
+
+### With a new stick that asks nothing
 
 1. On your own Linux computer, in this repository, download [Ubuntu Server 26.04 LTS](https://ubuntu.com/download/server) and compare its SHA-256 checksum with the one Ubuntu publishes. Then make the installer. It asks for a password for the maintenance account, `billboard-admin`:
 
@@ -69,7 +89,6 @@ Good to know:
 - It uses any network cable with DHCP. For Wi-Fi, add `--wifi "NETWORK NAME"`. It asks for the password, which is then **in plain text on the stick**. It stops if the computer has no Wi-Fi that Ubuntu recognises. Networks that need a sign-in page or a username don't work.
 - It installs the minimized Ubuntu Server: no extra languages, and few tools.
 - To see what happened: `journalctl -u billboard-setup` on the kiosk.
-- Leave out `--iso` and use `--out autoinstall.yaml` to get only Ubuntu's [autoinstall file](https://canonical-subiquity.readthedocs-hosted.com/en/latest/reference/autoinstall-reference.html), for network installation for example.
 
 ## Install without a central server
 

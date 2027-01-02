@@ -8,7 +8,7 @@ You can design slides, upload images and background videos, publish, and watch t
 
 If your central server offers the kiosk installer, sign in to Studio and open **Screens → Add a screen → Set up a new kiosk computer**. Run the displayed command on your Ubuntu kiosk and reboot it. Then enter the code shown on the TV under **Screens** in Studio.
 
-To install Ubuntu and the kiosk in one go, without typing anything, [make an installer stick](docs/NUC.md#install-ubuntu-and-the-kiosk-without-anyone-typing).
+To install Ubuntu and the kiosk in one go, without typing anything, [make an installer stick](docs/NUC.md#install-ubuntu-and-the-kiosk-without-anyone-typing-experimental) (experimental).
 
 See the [kiosk installation guide](docs/NUC.md) for prerequisites, security details, and manual installation.
 

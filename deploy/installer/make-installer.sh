@@ -1,4 +1,5 @@
 #!/bin/bash
+# EXPERIMENTAL: a whole installation with this has not been tested yet.
 # Makes an Ubuntu Server installer that sets up a kiosk without asking anything. It erases the kiosk's disk.
 # Runs on your own Linux computer, not on the kiosk. See docs/NUC.md.
 set -euo pipefail
@@ -6,8 +7,11 @@ umask 077
 
 usage() {
   cat >&2 <<TEXT
-Usage: make-installer.sh --server https://billboard.example.com --iso UBUNTU.iso --out KIOSK.iso [options]
-       make-installer.sh --server https://billboard.example.com --out autoinstall.yaml [options]
+EXPERIMENTAL: a whole installation with this has not been tested yet.
+Usage: make-installer.sh --server https://billboard.example.com --out autoinstall.yaml [options]
+         makes only the file, for a stick that already has Ubuntu Server 26.04
+       make-installer.sh --server https://billboard.example.com --iso UBUNTU.iso --out KIOSK.iso [options]
+         makes a whole new installer
   --ssh-key FILE     public key that may sign in through SSH. Without it, SSH accepts the password
   --user NAME        account for maintenance (billboard-admin)
   --hostname NAME    the kiosk's name on the network (billboard-kiosk)
@@ -161,4 +165,5 @@ GRUB
   echo "Made $out. Whoever starts a computer from it erases that computer."
 fi
 [ -z "$setup_key" ] || echo "It has a setup key, so use it for one kiosk only."
+echo "EXPERIMENTAL: a whole installation with this has not been tested yet. Try it on a spare computer first."
 echo "It holds the account password's hash${setup_key:+, the setup key}${wifi_password:+, the Wi-Fi password in plain text}. Keep it private, and don't commit it."
