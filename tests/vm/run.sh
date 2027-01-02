@@ -1,6 +1,13 @@
 #!/bin/bash
 # Run from the repository on an x86-64 Linux host. Never install anything on the host.
+# With --autoinstall, Ubuntu itself is also installed, from an installer made by make-installer.sh.
 set -euo pipefail
+autoinstall=no
+case ${1:-} in
+  '') ;;
+  --autoinstall) autoinstall=yes ;;
+  *) echo "Usage: run.sh [--autoinstall]" >&2; exit 1 ;;
+esac
 cd "$(dirname "$0")/../.."
 umask 077
 cache=$PWD/data/kiosk-vm
@@ -9,8 +16,14 @@ exec 9>"$cache/lock"
 flock -n 9 || { echo "Another VM test is running." >&2; exit 1; }
 available=$(df -B1 --output=avail "$cache" | tail -1)
 (( available >= 20*1024*1024*1024 )) || { echo "Need 20 GiB free before starting." >&2; exit 1; }
-iso=$(command -v genisoimage || echo "$cache/tools/usr/bin/genisoimage")
-[[ -x $iso ]] || { echo "Missing genisoimage. See docs/VM.md." >&2; exit 1; }
+if [[ $autoinstall = yes ]]; then
+  command -v xorriso >/dev/null || { echo "Missing xorriso. See docs/VM.md." >&2; exit 1; }
+  firmware=/usr/share/OVMF/OVMF_CODE_4M.fd
+  [[ -r $firmware ]] || { echo "Missing the ovmf package. See docs/VM.md." >&2; exit 1; }
+else
+  iso=$(command -v genisoimage || echo "$cache/tools/usr/bin/genisoimage")
+  [[ -x $iso ]] || { echo "Missing genisoimage. See docs/VM.md." >&2; exit 1; }
+fi
 for tool in qemu-system-x86_64 qemu-img ssh ssh-keygen curl gpgv openssl; do
   command -v "$tool" >/dev/null || { echo "Missing $tool. See docs/VM.md." >&2; exit 1; }
 done
@@ -43,15 +56,25 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-base=$cache/ubuntu.img
-url=https://cloud-images.ubuntu.com/releases/26.04/release
-image=ubuntu-26.04-server-cloudimg-amd64.img
+if [[ $autoinstall = yes ]]; then
+  cache=$cache/iso
+  mkdir -p "$cache"
+  url=https://releases.ubuntu.com/26.04
+  image=ubuntu-26.04.1-live-server-amd64.iso
+  base=$cache/$image
+  keyring=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+else
+  url=https://cloud-images.ubuntu.com/releases/26.04/release
+  image=ubuntu-26.04-server-cloudimg-amd64.img
+  base=$cache/ubuntu.img
+  keyring=/usr/share/keyrings/ubuntu-cloudimage-keyring.gpg
+fi
 if [[ ! -f $base ]]; then
   for file in SHA256SUMS SHA256SUMS.gpg; do
     curl -fsSL --retry 3 "$url/$file" -o "$cache/$file"
   done
 fi
-gpgv --keyring /usr/share/keyrings/ubuntu-cloudimage-keyring.gpg "$cache/SHA256SUMS.gpg" "$cache/SHA256SUMS"
+gpgv --keyring "$keyring" "$cache/SHA256SUMS.gpg" "$cache/SHA256SUMS"
 hash=$(awk -v file="*$image" '$2 == file {print $1}' "$cache/SHA256SUMS")
 [[ $hash =~ ^[a-f0-9]{64}$ ]]
 if [[ ! -f $base ]]; then
@@ -89,9 +112,40 @@ kill -0 "$central"
 curl -fsS "http://127.0.0.1:$BILLBOARD_PORT/api/health" >/dev/null
 
 ssh-keygen -q -t ed25519 -N '' -f "$run/key"
+: > "$logs/serial.log"
+export logs
+# Starts a VM with the given extra options, in the background unless told otherwise.
+vm() {
+  export vm_options="$*"
+  local launch='exec qemu-system-x86_64 -accel kvm -cpu host -smp 2 -display none -vga virtio -pidfile "$run/pid" -serial "file:$logs/serial.log" -drive "file=$run/disk.qcow2,if=virtio,format=qcow2" -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:18222-:22 $vm_options'
+  if [[ -r /dev/kvm && -w /dev/kvm ]]; then bash -c "$launch"; else sg kvm -c "$launch"; fi
+}
+if [[ $autoinstall = yes ]]; then
+  BILLBOARD_KIOSK_PASSWORD=$VM_PASSWORD deploy/installer/make-installer.sh --server "http://127.0.0.1:$BILLBOARD_PORT" \
+    --iso "$base" --out "$run/kiosk.iso" --ssh-key "$run/key.pub" --user ubuntu --hostname billboard-vmtest
+  cp /usr/share/OVMF/OVMF_VARS_4M.fd "$run/efivars.fd"
+  uefi="-drive if=pflash,format=raw,readonly=on,file=$firmware -drive if=pflash,format=raw,file=$run/efivars.fd"
+  qemu-img create -q -f qcow2 "$run/disk.qcow2" 16G
+  echo 'Installing Ubuntu without answering anything. This takes several minutes...'
+  # Ends when the installer turns the computer off. Nothing is typed, so a question would end in the timeout.
+  vm "-m 3072 $uefi -drive file=$run/kiosk.iso,if=none,id=stick,format=raw,readonly=on -device qemu-xhci -device usb-storage,drive=stick,removable=on -monitor unix:$run/monitor,server,nowait" &
+  installer=$!
+  for ((waited = 0; waited < 1800; waited += 5)); do
+    kill -0 "$installer" 2>/dev/null || break
+    sleep 5
+  done
+  if kill -0 "$installer" 2>/dev/null; then echo 'The installation did not finish in 30 minutes.' >&2; exit 1; fi
+  wait "$installer"
+  echo "Ubuntu installed in about $((waited / 60)) minutes. Starting it without the stick..."
+  rm "$run/kiosk.iso"
+  touch "$run/known_hosts"
+  host_key=accept-new
+  vm "-m 2048 -daemonize $uefi"
+else
+host_key=yes
 ssh-keygen -q -t ed25519 -N '' -f "$run/host"
 echo "[127.0.0.1]:18222 $(cat "$run/host.pub")" > "$run/known_hosts"
-echo 'instance-id: billboard-kiosk' > "$run/meta-data"
+printf 'instance-id: billboard-kiosk\nlocal-hostname: billboard-vmtest\n' > "$run/meta-data"
 cat > "$run/user-data" <<CLOUD
 #cloud-config
 ssh_pwauth: false
@@ -105,17 +159,11 @@ CLOUD
 "$iso" -quiet -output "$run/seed.iso" -volid cidata -joliet -rock "$run/user-data" "$run/meta-data"
 qemu-img create -q -f qcow2 -F qcow2 -b "$base" "$run/disk.qcow2" 12G
 echo 'Starting Ubuntu Server with 2 vCPUs, 2 GiB RAM and a 12 GiB sparse overlay...'
-: > "$logs/serial.log"
-export logs
-launch='exec qemu-system-x86_64 -accel kvm -cpu host -smp 2 -m 2048 -display none -vga virtio -daemonize -pidfile "$run/pid" -serial "file:$logs/serial.log" -drive "file=$run/disk.qcow2,if=virtio,format=qcow2" -cdrom "$run/seed.iso" -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:18222-:22'
-if [[ -r /dev/kvm && -w /dev/kvm ]]; then
-  bash -c "$launch"
-else
-  sg kvm -c "$launch"
+vm "-m 2048 -daemonize -cdrom $run/seed.iso"
 fi
 guest() {
   timeout 15m ssh -F /dev/null -p 18222 -i "$run/key" -o IdentitiesOnly=yes -o BatchMode=yes \
-    -o UserKnownHostsFile="$run/known_hosts" -o StrictHostKeyChecking=yes -o ConnectTimeout=4 \
+    -o UserKnownHostsFile="$run/known_hosts" -o StrictHostKeyChecking="$host_key" -o ConnectTimeout=4 \
     -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "$@"
 }
 wait_for_boot() {
@@ -133,9 +181,27 @@ wait_for_boot() {
 wait_for_boot
 # A separate tunnel lets SSH finish commands even while the kiosk has
 # a persistent HTTP connection. Rebooting closes this tunnel.
-guest -fN -o ExitOnForwardFailure=yes -R "127.0.0.1:18321:127.0.0.1:$BILLBOARD_PORT" ubuntu@127.0.0.1
-echo "Installing the signed release in the guest..."
-guest ubuntu@127.0.0.1 'set -eo pipefail; curl -fsS http://127.0.0.1:18321/downloads/install.sh | sudo bash -s -- http://127.0.0.1:18321' > "$logs/install.log" 2>&1 || { tail -25 "$logs/install.log"; exit 1; }
+tunnel() { guest -fN -o ExitOnForwardFailure=yes -R "127.0.0.1:18321:127.0.0.1:$BILLBOARD_PORT" ubuntu@127.0.0.1; }
+if [[ $autoinstall = yes ]]; then
+  # The account's password works for sudo. Without a password from here on, for the checks below.
+  guest ubuntu@127.0.0.1 "sudo -S sh -c 'echo \"ubuntu ALL=(ALL) NOPASSWD:ALL\" > /etc/sudoers.d/90-vmtest'" <<< "$VM_PASSWORD" 2>"$logs/ssh.log"
+  # It could not reach the server until now, so this also shows that it keeps trying.
+  guest ubuntu@127.0.0.1 'for i in {1..45}; do
+    if (($(systemctl show -p NRestarts --value billboard-setup) > 0)); then exit 0; fi
+    sleep 2
+  done; exit 1'
+  boot=$(guest ubuntu@127.0.0.1 'cat /proc/sys/kernel/random/boot_id')
+  tunnel
+  echo 'The kiosk now installs Billboard by itself, and restarts...'
+  guest ubuntu@127.0.0.1 'sudo journalctl -fu billboard-setup' > "$logs/install.log" 2>&1 || true
+  wait_for_boot "$boot"
+  tunnel
+  if guest ubuntu@127.0.0.1 'systemctl is-enabled billboard-setup'; then exit 1; fi
+else
+  tunnel
+  echo "Installing the signed release in the guest..."
+  guest ubuntu@127.0.0.1 'set -eo pipefail; curl -fsS http://127.0.0.1:18321/downloads/install.sh | sudo bash -s -- http://127.0.0.1:18321' > "$logs/install.log" 2>&1 || { tail -25 "$logs/install.log"; exit 1; }
+fi
 echo 'Checking services and pairing...'
 guest ubuntu@127.0.0.1 'sudo bash -s' < tests/vm/check.sh
 code=$(guest ubuntu@127.0.0.1 'for i in {1..45}; do

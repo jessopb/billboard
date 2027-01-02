@@ -13,3 +13,6 @@ test-results/
 playwright-report/
 *.tsbuildinfo
 release/
+# Kiosk installers, which hold a password hash and perhaps a setup key. The template is tracked.
+*.iso
+/autoinstall*.yaml

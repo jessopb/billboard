@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -17,9 +17,9 @@ const fake = async (name: string, body: string) => {
   await chmod(path.join(dir, 'bin', name), 0o755);
 };
 
-const run = (script: string, env: Record<string, string> = {}) =>
+const run = (script: string, env: Record<string, string> = {}, args: string[] = []) =>
   new Promise<{ code: number | null; out: string }>((resolve) => {
-    const child = spawn('bash', [script], { env: { PATH: `${path.join(dir, 'bin')}:${process.env.PATH}`, BILLBOARD_MACHINE: dir, ...env } });
+    const child = spawn('bash', [script, ...args], { env: { PATH: `${path.join(dir, 'bin')}:${process.env.PATH}`, BILLBOARD_MACHINE: dir, ...env } });
     let out = '';
     for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => (out += data));
     child.on('close', (code) => resolve({ code, out }));
@@ -35,7 +35,9 @@ describe('the watchdog', () => {
     // The real script, with its folders moved onto the pretend computer.
     const text = (await readFile('deploy/kiosk/watchdog.sh', 'utf8'))
       .replaceAll('/etc/billboard', path.join(dir, 'etc/billboard'))
-      .replaceAll('/run/billboard', path.join(dir, 'run/billboard'));
+      .replaceAll('/run/billboard', path.join(dir, 'run/billboard'))
+      .replaceAll('/sys/class/tty/tty0/active', path.join(dir, 'active-terminal'))
+      .replaceAll('/var/lib/dpkg/info', dir);
     script = path.join(dir, 'watchdog.sh');
     await writeFile(script, text);
     // Whole seconds, as systemd's times never have a fraction and rounding would add one.
@@ -90,6 +92,31 @@ describe('the watchdog', () => {
     expect(result.code).toBe(0);
     expect(result.out).toMatch(/stopped answering \d+ seconds ago/);
     expect(await did()).toEqual(['restart']);
+  });
+
+  test('leaves the kiosk alone while someone uses a text login', async () => {
+    await writeFile(path.join(dir, 'health.json'), JSON.stringify({ ok: true, playerLastSeenMs: Date.now() - 2 * 60_000 }));
+    await writeFile(path.join(dir, 'active-terminal'), 'tty2\n');
+    expect(await run(script)).toEqual({ code: 0, out: '' });
+    expect(await did()).toEqual([]);
+    await writeFile(path.join(dir, 'active-terminal'), 'tty1\n');
+    await run(script);
+    expect(await did()).toEqual(['restart']);
+  });
+
+  test('starts using an updated Chrome, once and only at night', async () => {
+    const at = (hour: string) => fake('date', `[ "$1" = +%H ] && echo ${hour} || exec /usr/bin/date "$@"`);
+    await at('03');
+    expect(await run(script)).toEqual({ code: 0, out: '' });
+    await writeFile(path.join(dir, 'google-chrome-stable.list'), '');
+    await at('14');
+    expect(await run(script)).toEqual({ code: 0, out: '' });
+    await at('03');
+    expect((await run(script)).out).toMatch(/updated Chrome/);
+    expect(await did()).toEqual(['restart']);
+    // The kiosk has now started after the update.
+    await writeFile(path.join(dir, 'monotonic'), `${(uptime + 5) * 1_000_000}\n`);
+    expect(await run(script)).toEqual({ code: 0, out: '' });
   });
 
   test('waits for a kiosk that has just started, before and after one of its own restarts', async () => {
@@ -243,6 +270,51 @@ describe('the kiosk session', () => {
   });
 });
 
+describe('connecting to Wi-Fi', () => {
+  let script: string;
+  const settings = () => readFile(path.join(dir, 'wifi.yaml'), 'utf8').catch(() => '');
+  beforeEach(async () => {
+    script = path.join(dir, 'wifi.sh');
+    await writeFile(script, (await readFile('deploy/kiosk/wifi.sh', 'utf8'))
+      .replaceAll('/etc/netplan/90-billboard-wifi.yaml', path.join(dir, 'wifi.yaml'))
+      .replaceAll('/sys/class/net', path.join(dir, 'net')));
+    await mkdir(path.join(dir, 'net/wlp1s0/wireless'), { recursive: true });
+    await writeFile(path.join(dir, 'net/wlp1s0/operstate'), 'up\n');
+    await fake('id', 'echo 0');
+    await fake('wpa_supplicant', '');
+    await fake('ip', 'echo "2: wlp1s0 inet 192.0.2.5/24"');
+    await fake('netplan', 'echo "$1" >> "$M/netplan-log"; [ "$1" != generate ] || [ ! -e "$M/refuse" ]');
+  });
+  const connect = (network: string, password: string) => run(script, { BILLBOARD_WIFI_PASSWORD: password }, [network]);
+
+  test('stores the network safely, and waits for a connection', async () => {
+    const result = await connect("Ann's shop", "it's: #secret");
+    expect(result).toMatchObject({ code: 0 });
+    expect(result.out).toContain('Connected');
+    expect(result.out).not.toContain('secret');
+    expect(await settings()).toContain("    wlp1s0:\n      dhcp4: true\n      optional: true\n      access-points:\n        'Ann''s shop':\n          password: 'it''s: #secret'\n");
+    expect((await stat(path.join(dir, 'wifi.yaml'))).mode & 0o777).toBe(0o600);
+  });
+
+  test('keeps the previous network when the new one is refused or not valid', async () => {
+    await connect('Shop', 'long enough');
+    const before = await settings();
+    await writeFile(path.join(dir, 'refuse'), '');
+    expect(await connect('Other', 'long enough')).toMatchObject({ code: 1 });
+    await rm(path.join(dir, 'refuse'));
+    for (const [network, password] of [['Other', 'short'], ['two\nlines', 'long enough'], ['', 'long enough']] as const) {
+      expect(await connect(network, password)).toMatchObject({ code: 1 });
+    }
+    expect(await settings()).toBe(before);
+  });
+
+  test('says so when the computer has no Wi-Fi', async () => {
+    await rm(path.join(dir, 'net'), { recursive: true });
+    expect((await connect('Shop', 'long enough')).out).toContain('no Wi-Fi');
+    expect(await settings()).toBe('');
+  });
+});
+
 describe('the shipped units and what the installers accept', () => {
   test('the watchdog runs from the release, driven by the timer', async () => {
     const service = await readFile('deploy/kiosk/billboard-kiosk-watchdog.service', 'utf8');
@@ -253,12 +325,12 @@ describe('the shipped units and what the installers accept', () => {
     expect(timer).toMatch(/^OnUnitActiveSec=/m);
   });
 
-  test('the kiosk unit is unchanged, and the installers still accept the older format of it', async () => {
+  test('the kiosk allows a text login, and the installers still accept the older formats of its unit', async () => {
     const unit = await readFile('deploy/kiosk/billboard-kiosk.service', 'utf8');
-    expect(unit).toMatch(/^ExecStart=\/usr\/bin\/cage -- \/opt\/billboard\/current\/kiosk\.sh$/m);
+    expect(unit).toMatch(/^ExecStart=\/usr\/bin\/cage -s -- \/opt\/billboard\/current\/kiosk\.sh$/m);
     for (const name of ['install.sh', 'install-kiosk.sh', 'uninstall.sh', 'activate.sh', 'update.sh']) {
       const text = await readFile(path.join('deploy/kiosk', name), 'utf8');
-      if (!['activate.sh', 'update.sh'].includes(name)) expect(text, name).toContain("'^ExecStart=(/usr/bin/cage -- )?/opt/billboard/current/'");
+      if (!['activate.sh', 'update.sh'].includes(name)) expect(text, name).toContain("'^ExecStart=(/usr/bin/cage (-s )?-- )?/opt/billboard/current/'");
       expect(text, name).toContain("'^ExecStart=/opt/billboard/current/watchdog\\.sh$'");
       expect(text, name).toContain("'^Unit=billboard-kiosk-watchdog\\.service$'");
     }

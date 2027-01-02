@@ -1,0 +1,88 @@
+#cloud-config
+# Installs Ubuntu Server 26.04 and the Billboard kiosk without asking anything. ERASES THE COMPUTER'S DISK.
+# make-installer.sh fills in the @VALUES@ and puts this on an installer. See docs/NUC.md.
+autoinstall:
+  version: 1
+  # The whole internal disk. Anything unclear stops the installation before a disk is changed.
+  early-commands:
+    - |
+      disks=$(lsblk -dnpo NAME,TYPE,TRAN,RM,RO | awk '$2 == "disk" && $3 != "usb" && $(NF-1) == 0 && $NF == 0 && $1 !~ /\/(zram|ram|loop|nbd|fd)[0-9]/ && $1 !~ /boot[0-9]$/ {print $1}')
+      if [ "$(echo "$disks" | grep -c .)" != 1 ]; then
+        echo "Billboard needs exactly one internal disk, and found: ${disks:-none}. Nothing was changed." | tee /dev/console >&2
+        exit 1
+      fi
+      sed -i "s|/dev/BILLBOARD-DISK|$disks|" /autoinstall.yaml
+@WIFI_CHECK@
+@NETWORK@
+  # The small version of Ubuntu Server, without extra languages and tools.
+  source:
+    id: ubuntu-server-minimal
+  packages: [ca-certificates, curl, openssl, nano, linux-firmware, wpasupplicant]
+  storage:
+    layout:
+      name: direct
+      match:
+        path: /dev/BILLBOARD-DISK
+  locale: en_US.UTF-8
+  keyboard:
+    layout: @KEYBOARD@
+  timezone: @TIMEZONE@
+  identity:
+    hostname: @HOSTNAME@
+    username: @USER@
+    password: '@PASSWORD_HASH@'
+  ssh:
+    install-server: true
+    allow-pw: @SSH_PASSWORD@
+    authorized-keys: [@SSH_KEY@]
+  updates: security
+  # Off and not restarted, so the stick can be taken out. Starting from it again would erase everything again.
+  shutdown: poweroff
+  # The rest happens the first time Ubuntu starts, when its services can be installed and started.
+  user-data:
+    write_files:
+      - path: /etc/billboard/billboard.env
+        permissions: '0600'
+        content: |
+          # Settings for Billboard. After a change: sudo systemctl restart billboard billboard-kiosk
+          BILLBOARD_SERVER=@SERVER@
+          BILLBOARD_SETUP_KEY=@SETUP_KEY@
+      - path: /usr/local/sbin/billboard-setup
+        permissions: '0755'
+        content: |
+          #!/bin/bash
+          # Installs the kiosk from its central server, once. billboard-setup.service repeats it until it works.
+          set -euo pipefail
+          server=@SERVER@
+          cloud-init status --wait >/dev/null || true
+          work=$(mktemp -d /var/tmp/billboard-setup.XXXXXXXX)
+          trap 'rm -rf "$work"' EXIT
+          echo "Installing Billboard from $server..."
+          curl -fsS --connect-timeout 20 -o "$work/install.sh" "$server/downloads/install.sh"
+          bash "$work/install.sh" "$server"
+          for unit in billboard billboard-kiosk; do systemctl is-enabled --quiet "$unit"; done
+          systemctl disable billboard-setup.service
+          echo "Billboard is installed. Restarting."
+          systemctl --no-block reboot
+      - path: /etc/systemd/system/billboard-setup.service
+        content: |
+          [Unit]
+          Description=Install Billboard from its central server
+          Wants=network-online.target
+          After=network-online.target
+          StartLimitIntervalSec=0
+
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/sbin/billboard-setup
+          Restart=on-failure
+          RestartSec=30
+          StandardOutput=journal+console
+          StandardError=journal+console
+
+          [Install]
+          WantedBy=multi-user.target
+    runcmd:
+      - systemctl daemon-reload
+      - systemctl enable billboard-setup.service
+      - systemctl start --no-block billboard-setup.service

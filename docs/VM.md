@@ -31,6 +31,12 @@ Run the test with internet access for Canonical’s image, Ubuntu packages and G
 
 The guest uses QEMU user-mode networking with outbound internet access. No host directories or Docker socket are mounted. This exercises the loopback HTTP installer path. Production HTTPS, Traefik, physical HDMI, GPU acceleration, TV sleep behavior and power recovery still need separate checks.
 
+## Test the unattended Ubuntu installer
+
+`npm run test:vm:autoinstall` starts earlier, with an empty disk. It makes an installer with `make-installer.sh` from Canonical's signed Ubuntu Server image, starts a UEFI virtual machine from it as a USB stick, and types nothing. After Ubuntu has turned the machine off, it starts from its own disk, sets up Billboard by itself, and goes through steps 4 to 8 above. It also checks that the setup keeps trying while the server can't be reached.
+
+It also needs `sudo apt install xorriso ovmf` and 3 GiB of guest memory. The Ubuntu image, about 3 GB, is kept in `data/kiosk-vm/iso/`.
+
 ## Disk use and troubleshooting
 
 A measured run used about 2.6 GiB for the temporary working directory in addition to the roughly 810 MiB image cache. Actual usage depends on the package versions. The test reuses the verified read-only image in `data/kiosk-vm/ubuntu.img`. To refresh it or reclaim its space, delete that file while no test is running. The next run fetches a fresh signed manifest and image. The test removes the temporary overlay, keys, accounts and signed release on normal exit or failure.

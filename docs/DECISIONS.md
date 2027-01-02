@@ -77,6 +77,9 @@ Status: **proposed** (not yet used in code), **accepted**, or **superseded**.
 | 67 | Every service refuses changes sent by another website, gives up on a request after an hour, and keeps the accounts database readable by its own user only | From the security audit in December 2026. Browsers already stopped other websites from changing a kiosk; this no longer depends on that alone | accepted |
 | 68 | `npm run lint` uses oxlint, for likely mistakes only. Formatting isn't checked | One small development dependency that doesn't rely on TypeScript's compiler interface, which changed in version 7. The React Compiler's rules are off, as Studio doesn't use it | accepted |
 | 69 | `npm run reset` only deletes the default development folders, after a question, and refuses while something runs on their ports. A folder set with `BILLBOARD_DATA_DIR` is never touched | That folder may hold real slides, and there is no way back | accepted |
+| 70 | An unattended Ubuntu installer is made on the owner's own computer from Canonical's image. It installs Ubuntu only; the kiosk then comes from the central server on first start, with the normal installer. It uses the disk only if there is exactly one internal disk, and turns the computer off at the end | Requested by the owner. One way of installing Billboard, so updates and trust work the same. Restarting with the stick still in could erase the disk again and again | accepted |
+| 71 | Ctrl+Alt+F2 on the kiosk opens a text login, and the watchdog waits while it is used | The owner needs a way in for maintenance without a network. It still asks for a password, so a customer with a keyboard gets no further | accepted |
+| 72 | Kiosks update Chrome automatically, and restart at night to use it | Ubuntu's automatic updates leave out Google's packages, so Chrome would stay at the version it was installed with | accepted |
 
 ### Consequences to watch
 
