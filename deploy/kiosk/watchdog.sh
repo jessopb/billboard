@@ -23,9 +23,23 @@ systemctl is-active --quiet billboard-kiosk.service || exit 0
 systemctl is-active --quiet billboard.service || exit 0
 health=$(curl -fsS --max-time 5 "http://localhost:$port/api/health" 2>/dev/null) || exit 0
 
+# Someone pressed Ctrl+Alt+F2 to work on this computer. The browser may pause while it isn't
+# shown, and a restart would take the screen away from them.
+[ "$(cat /sys/class/tty/tty0/active 2>/dev/null || echo tty1)" = tty1 ] || exit 0
+
 now=$(( $(date +%s) * 1000 ))
 seen=$(grep -o '"playerLastSeenMs":[0-9]\+' <<<"$health" | cut -d: -f2)
 if [ -n "$seen" ] && [ $(( now - seen )) -lt $stale_after_ms ]; then
+  # All is well. Between 3 and 5 at night, start using a Chrome that was updated since the kiosk started.
+  case $(date +%H) in 03 | 04) ;; *) exit 0 ;; esac
+  updated=$(stat -c %Y /var/lib/dpkg/info/google-chrome-stable.list 2>/dev/null) || exit 0
+  mono=$(systemctl show billboard-kiosk.service -p ActiveEnterTimestampMonotonic --value)
+  [ -n "$mono" ] || exit 0
+  started=$(( now / 1000 - $(cut -d. -f1 /proc/uptime) + mono / 1000000 ))
+  if [ "$updated" -gt "$started" ]; then
+    echo "Restarting the kiosk to use the updated Chrome." >&2
+    systemctl restart billboard-kiosk.service
+  fi
   exit 0
 fi
 

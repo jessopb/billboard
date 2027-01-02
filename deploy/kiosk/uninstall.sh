@@ -10,7 +10,7 @@ owned() {
   grep -Eq "$2" "$1"
 }
 for file in /etc/systemd/system/billboard{,-kiosk}.service; do
-  owned "$file" '^ExecStart=(/usr/bin/cage -- )?/opt/billboard/current/' || { echo "Unrecognized unit at $file. Nothing was changed." >&2; exit 1; }
+  owned "$file" '^ExecStart=(/usr/bin/cage (-s )?-- )?/opt/billboard/current/' || { echo "Unrecognized unit at $file. Nothing was changed." >&2; exit 1; }
 done
 # Installed with the kiosk, so a service-only installation has neither of these.
 owned /etc/systemd/system/billboard-kiosk-watchdog.service '^ExecStart=/opt/billboard/current/watchdog\.sh$' || { echo "Unrecognized unit at /etc/systemd/system/billboard-kiosk-watchdog.service. Nothing was changed." >&2; exit 1; }

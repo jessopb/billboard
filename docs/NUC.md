@@ -42,6 +42,35 @@ sha256sum -c billboard-linux-x64.sha256
 
 Then continue with step 2 below.
 
+## Install Ubuntu and the kiosk without anyone typing
+
+For a computer that only needs a USB stick, power, a network (cable or Wi-Fi) and the TV. It needs a central server that offers the kiosk software. **It erases the computer's disk.**
+
+1. On your own Linux computer, in this repository, download [Ubuntu Server 26.04 LTS](https://ubuntu.com/download/server) and compare its SHA-256 checksum with the one Ubuntu publishes. Then make the installer. It asks for a password for the maintenance account, `billboard-admin`:
+
+   ```bash
+   sudo apt install xorriso
+   deploy/installer/make-installer.sh --server https://billboard.example.com \
+     --ssh-key ~/.ssh/id_ed25519.pub --iso ubuntu-26.04.1-live-server-amd64.iso --out kiosk.iso
+   ```
+
+   Run it without options to see the others, such as the time zone and keyboard. With `--ssh-key`, SSH accepts only that key, and the password is for `sudo` and the kiosk's own keyboard.
+
+2. Write `kiosk.iso` to a USB stick, for example with Ubuntu's Startup Disk Creator. This erases the stick.
+3. Start the kiosk computer from the stick. After 15 seconds it installs Ubuntu by itself, and then **turns off**. Most computers need a key such as F10 once to choose the stick.
+4. Take the stick out and turn the computer on. It installs Billboard from your server, which can take several minutes, restarts, and shows a pairing code on the TV. If there is no internet yet, it keeps trying every 30 seconds.
+
+Good to know:
+
+- It stops without changing anything unless the computer has exactly one internal disk. USB disks are never used.
+- **A computer started from this stick is erased**, after those 15 seconds. Label it, and don't leave it in a kiosk.
+- To link one kiosk without a code, get a setup key under **Screens > Add a screen** and run the script with `BILLBOARD_SETUP_KEY` set. Such an installer is for one kiosk only. Without a setup key, one stick can install any number.
+- The installer contains the password's hash, and the setup key if you gave one. Keep it private.
+- It uses any network cable with DHCP. For Wi-Fi, add `--wifi "NETWORK NAME"`. It asks for the password, which is then **in plain text on the stick**. It stops if the computer has no Wi-Fi that Ubuntu recognises. Networks that need a sign-in page or a username don't work.
+- It installs the minimized Ubuntu Server: no extra languages, and few tools.
+- To see what happened: `journalctl -u billboard-setup` on the kiosk.
+- Leave out `--iso` and use `--out autoinstall.yaml` to get only Ubuntu's [autoinstall file](https://canonical-subiquity.readthedocs-hosted.com/en/latest/reference/autoinstall-reference.html), for network installation for example.
+
 ## Install without a central server
 
 1. On your development computer, make the release. It contains everything, including Node:
@@ -82,12 +111,34 @@ Keep that open and visit http://localhost:3300 on your computer. Design there an
 
 Don't put a reverse proxy in front of the NUC, or make it listen on the network, until Billboard has a login: anyone who could reach it could change the screen.
 
+## Maintenance at the kiosk
+
+Connect a keyboard and press **Ctrl+Alt+F2**. The Player makes way for a text login, which needs the username and password of the computer's own account. Press **Ctrl+Alt+F1** to go back to the Player. While the login is on screen, nothing plays and the watchdog waits, so always go back or restart when you are done.
+
+This needs a kiosk with this version or newer. Before it, the keys did nothing.
+
+### Connect to Wi-Fi
+
+After that login, or through SSH:
+
+```bash
+sudo /opt/billboard/current/wifi.sh "NETWORK NAME"
+```
+
+It asks for the password and waits for the connection. It remembers one network, next to any set up with Ubuntu; running it again replaces that one. Through SSH the connection may drop for a moment. Playback doesn't need the network, only new publishes do.
+
 ## Update and roll back
 
 On a kiosk installed from a central server, after updating the server:
 
 ```bash
 sudo /opt/billboard/current/update.sh
+```
+
+A kiosk from before Chrome's automatic updates and `wifi.sh` also needs this once, with internet:
+
+```bash
+sudo /opt/billboard/current/install-kiosk.sh
 ```
 
 Otherwise, copy a new release over and run its `install.sh`. Either way, if the new version doesn't start, the installer goes back to the previous one. The screen goes blank for a few seconds during an update.
@@ -129,7 +180,7 @@ sudo /opt/billboard/current/diagnose.sh
 
 If the browser on the TV freezes, the watchdog (a small check every 30 seconds) restarts the kiosk by itself, at most three times in ten minutes. If that doesn't help, it says so in its journal and keeps trying at that pace. The Player keeps the local service posted every few seconds, so a quiet central server, a long static slide, a slowly downloading new presentation or a just-restarted service never triggers it. Going back to a release from before the watchdog with `activate.sh` or `update.sh` removes its units. If you run such a release's own `install.sh` instead, the units stay but do nothing.
 
-Settings are in `/etc/billboard/billboard.env`. If you can't sign in at the NUC's own keyboard, press Ctrl+Alt+F2 for a text login.
+Settings are in `/etc/billboard/billboard.env`. If you can't sign in at the NUC's own keyboard, see [Maintenance at the kiosk](#maintenance-at-the-kiosk).
 
 ## How it is set up
 
@@ -138,6 +189,7 @@ Settings are in `/etc/billboard/billboard.env`. If you can't sign in at the NUC'
 - The kiosk session holds a systemd idle and sleep inhibitor for exactly as long as Chrome runs, so the computer does not idle the display away; stopping or uninstalling the kiosk releases it. If the session is not allowed to block sleep, the kiosk says so in its journal and plays anyway.
 - The pointer is hidden during playback: the Player page turns off pointer events for the slides, which need no mouse. Studio still shows its own cursor while editing.
 - `billboard-kiosk-watchdog.timer` checks every 30 seconds that the Player is still answering the local service, and restarts the kiosk if it is not (bounded, with the reason in the journal).
+- Ubuntu installs security updates by itself, and Chrome's updates too. Between 3 and 5 at night the watchdog restarts the kiosk if Chrome was updated, which takes a few seconds.
 - The Player loads all slides first, so it keeps playing if the service stops.
 
 ## Outside the installer's control

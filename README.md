@@ -8,6 +8,8 @@ You can design slides, upload images and background videos, publish, and watch t
 
 If your central server offers the kiosk installer, sign in to Studio and open **Screens → Add a screen → Set up a new kiosk computer**. Run the displayed command on your Ubuntu kiosk and reboot it. Then enter the code shown on the TV under **Screens** in Studio.
 
+To install Ubuntu and the kiosk in one go, without typing anything, [make an installer stick](docs/NUC.md#install-ubuntu-and-the-kiosk-without-anyone-typing).
+
 See the [kiosk installation guide](docs/NUC.md) for prerequisites, security details, and manual installation.
 
 ## Run locally for development
@@ -38,6 +40,7 @@ Press **Publish** in Studio and the Player picks up the change within a few seco
 | `npx playwright install chromium` | One-time browser download for the next command |
 | `npm run test:e2e` | Builds the production version and tests it in a real browser; uses its own ports and data |
 | `npm run test:vm` | [Run the signed kiosk installer in a disposable Ubuntu VM](docs/VM.md) on Linux with KVM |
+| `npm run test:vm:autoinstall` | The same, starting with [installing Ubuntu unattended](docs/VM.md#test-the-unattended-ubuntu-installer) |
 | `npm run build` | Builds the production version into `dist/` |
 | `BILLBOARD_DATA_DIR=data/local npm start` | Runs `dist/`: Studio, Player and API together on http://localhost:3000 |
 | `npm run reset` | Deletes the development project in `data/dev`, after asking, so the next start begins with the sample. `npm run reset -- dev-kiosk` and `-- sync` do the same for the test kiosk and `dev:sync` |

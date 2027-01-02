@@ -1,6 +1,6 @@
 # Run inside the guest after reboot with no central server available.
 set -euo pipefail
-[[ $EUID = 0 && $(cat /var/lib/cloud/data/instance-id) = billboard-kiosk ]] || exit 1
+[[ $EUID = 0 && $(hostname) = billboard-vmtest ]] || exit 1
 if curl -fsS http://127.0.0.1:18321/api/health 2>/dev/null; then exit 1; fi
 curl -fsS http://localhost:3000/api/active | /opt/billboard/current/node -e '
   if (!JSON.parse(require("fs").readFileSync(0)).manifest?.revisionId) process.exit(1)'

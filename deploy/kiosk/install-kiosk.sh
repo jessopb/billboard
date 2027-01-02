@@ -12,7 +12,7 @@ owned() {
   grep -Eq "$2" "$1"
 }
 for file in /etc/systemd/system/billboard{,-kiosk}.service; do
-  owned "$file" '^ExecStart=(/usr/bin/cage -- )?/opt/billboard/current/' || { echo "Unrecognized unit at $file. Nothing was changed." >&2; exit 1; }
+  owned "$file" '^ExecStart=(/usr/bin/cage (-s )?-- )?/opt/billboard/current/' || { echo "Unrecognized unit at $file. Nothing was changed." >&2; exit 1; }
 done
 # Installed with the kiosk, so a service-only installation has neither of these.
 owned /etc/systemd/system/billboard-kiosk-watchdog.service '^ExecStart=/opt/billboard/current/watchdog\.sh$' || { echo "Unrecognized unit at /etc/systemd/system/billboard-kiosk-watchdog.service. Nothing was changed." >&2; exit 1; }
@@ -37,7 +37,9 @@ fi
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -qy cage curl gpg ca-certificates
+apt-get install -qy cage curl gpg ca-certificates unattended-upgrades wpasupplicant
+# Plays video with the graphics hardware where it can. Without it, video only takes more processor time.
+apt-get install -qy va-driver-all || echo "No video drivers were installed. Videos still play." >&2
 if ! command -v google-chrome-stable >/dev/null; then
   # Ubuntu's own Chromium is a snap, which doesn't run reliably for a system user.
   curl -fsSL https://dl.google.com/linux/linux_signing_key.pub | gpg --dearmor --yes -o /usr/share/keyrings/google-chrome.gpg
@@ -45,6 +47,15 @@ if ! command -v google-chrome-stable >/dev/null; then
   apt-get update -q
   apt-get install -qy google-chrome-stable
 fi
+
+# Ubuntu only updates its own packages by itself, so Chrome has to be added.
+# The watchdog restarts the kiosk at night to start using a new version.
+cat > /etc/apt/apt.conf.d/52billboard-chrome <<'APT'
+// Made by Billboard's install-kiosk.sh. Keeps Google Chrome up to date.
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+Unattended-Upgrade::Origins-Pattern { "origin=Google LLC,label=Google"; };
+APT
 
 id billboard-kiosk >/dev/null 2>&1 || useradd --system --create-home --home-dir /var/lib/billboard-kiosk --shell /usr/sbin/nologin billboard-kiosk
 # Graphics hardware. The login session provides the screen, keyboard and mouse.

@@ -21,6 +21,7 @@
     "test": "vitest run",
     "test:e2e": "npm run build && playwright test",
     "test:vm": "bash tests/vm/run.sh",
+    "test:vm:autoinstall": "bash tests/vm/run.sh --autoinstall",
     "dev:player": "npm run dev -w @billboard/player",
     "start": "node --env-file-if-exists=.env dist/server.js",
     "package": "node scripts/package.mjs"

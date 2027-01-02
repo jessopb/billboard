@@ -25,7 +25,8 @@ Environment=BILLBOARD_PORT=3000
 EnvironmentFile=-/etc/billboard/billboard.env
 # Only the service links the screen. This user and Chrome must never see the key.
 UnsetEnvironment=BILLBOARD_SETUP_KEY
-ExecStart=/usr/bin/cage -- /opt/billboard/current/kiosk.sh
+# -s lets Ctrl+Alt+F2 switch to a text login, which asks for a password.
+ExecStart=/usr/bin/cage -s -- /opt/billboard/current/kiosk.sh
 Restart=always
 RestartSec=3
 

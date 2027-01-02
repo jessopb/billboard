@@ -1,6 +1,6 @@
 # Run inside the test VM over SSH.
 set -euo pipefail
-[[ $EUID = 0 && $(cat /var/lib/cloud/data/instance-id) = billboard-kiosk ]] || exit 1
+[[ $EUID = 0 && $(hostname) = billboard-vmtest ]] || exit 1
 cd /opt/billboard/current
 for unit in billboard billboard-kiosk billboard-kiosk-watchdog.timer; do
   systemctl is-enabled "$unit"
