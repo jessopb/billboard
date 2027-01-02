@@ -31,4 +31,4 @@ copyPackage('sharp');
 
 const { version } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
 writeFileSync(path.join(dist, 'package.json'), `${JSON.stringify({ name: 'billboard', version, private: true, type: 'module' }, null, 2)}\n`);
-console.log(`Built dist/ (${[...copied].length} native packages: ${[...copied].join(', ')})`);
+console.log(`Built dist/ (${copied.size} native packages: ${[...copied].join(', ')})`);

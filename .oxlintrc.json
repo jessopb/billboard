@@ -1,0 +1,19 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // Likely mistakes only. Formatting and taste are not checked.
+  "plugins": ["typescript", "unicorn", "oxc", "react", "vitest"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    // Advice for the React Compiler, which Studio doesn't use.
+    "react/immutability": "off",
+    "react/refs": "off",
+    "react/set-state-in-effect": "off",
+    // Tests may explain a failure with a second argument.
+    "vitest/valid-expect": ["error", { "maxArgs": 2 }],
+    "vitest/no-conditional-expect": "off",
+    "vitest/require-to-throw-message": "off",
+    // A test removes terminal colours from the output it reads.
+    "no-control-regex": "off"
+  },
+  "ignorePatterns": ["dist", "data", "release", "test-results", "playwright-report"]
+}

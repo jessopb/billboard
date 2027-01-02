@@ -41,7 +41,7 @@ export function Preview({ slides, start, canvas, onClose }: Props) {
 
   useEffect(() => {
     if (!playing || slides.length < 2) return;
-    const timer = setTimeout(() => move(1), slides[index]!.durationMs);
+    const timer = setTimeout(() => setIndex((index + 1) % slides.length), slides[index]!.durationMs);
     return () => clearTimeout(timer);
   }, [slides, index, playing]);
 

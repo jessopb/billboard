@@ -12,6 +12,8 @@ import { NumberField } from './NumberField.tsx';
 import { IMAGE_TYPES, VIDEO_TYPES } from './TopBar.tsx';
 
 const ICONS: Record<ElementKind, ReactNode> = { text: <Type />, image: <Image />, shape: <Shapes /> };
+// Each icon is used on its own, in a button that has a key.
+/* oxlint-disable react/jsx-key */
 const MOVES: [LayerMove, string, ReactNode][] = [
   ['front', 'To front', <ArrowUpToLine />],
   ['forward', 'Forward', <ArrowUp />],
@@ -19,6 +21,7 @@ const MOVES: [LayerMove, string, ReactNode][] = [
   ['back', 'To back', <ArrowDownToLine />],
 ];
 const ALIGN: [string, ReactNode][] = [['left', <AlignLeft />], ['center', <AlignCenter />], ['right', <AlignRight />]];
+/* oxlint-enable react/jsx-key */
 
 interface Props {
   state: EditorState;

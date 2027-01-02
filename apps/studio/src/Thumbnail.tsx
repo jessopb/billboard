@@ -8,6 +8,8 @@ interface Props { canvas: CanvasSize; content?: SlideContent; background: SlideB
 /** A slide from the editor or a template, scaled down. */
 export function Thumbnail({ canvas, content, background: { backgroundColor, backgroundImage, backgroundVideo } }: Props) {
   const html = useMemo(() => content && buildSlideDocument(content, canvas, { backgroundColor, backgroundImage, backgroundVideo }, filesBase),
+    // By text, as the editor makes a new object for every change.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
     [content?.html, content?.css, canvas, backgroundColor, backgroundImage, backgroundVideo]);
   return <Picture canvas={canvas} html={html} video={backgroundVideo} />;
 }

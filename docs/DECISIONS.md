@@ -75,6 +75,8 @@ Status: **proposed** (not yet used in code), **accepted**, or **superseded**.
 | 65 | A presentation can have brand colours: a main colour, an accent and a heading font. The built-in templates are generated from them, with text colours chosen for a contrast of at least 4.5. Slides that exist never change | Requested by the owner. A few choices give a matching set of slides, without a long wizard. Recolouring existing slides could undo colours someone chose by hand | accepted |
 | 66 | Deleting a slide asks nothing, and can be undone until another presentation is opened or the page is closed. Ctrl+Z also brings it back once the open slide has nothing left to undo | A question before every deletion is soon clicked away without reading. The editor's own history covers one slide, so deleted slides are kept next to it | accepted |
 | 67 | Every service refuses changes sent by another website, gives up on a request after an hour, and keeps the accounts database readable by its own user only | From the security audit in December 2026. Browsers already stopped other websites from changing a kiosk; this no longer depends on that alone | accepted |
+| 68 | `npm run lint` uses oxlint, for likely mistakes only. Formatting isn't checked | One small development dependency that doesn't rely on TypeScript's compiler interface, which changed in version 7. The React Compiler's rules are off, as Studio doesn't use it | accepted |
+| 69 | `npm run reset` only deletes the default development folders, after a question, and refuses while something runs on their ports. A folder set with `BILLBOARD_DATA_DIR` is never touched | That folder may hold real slides, and there is no way back | accepted |
 
 ### Consequences to watch
 

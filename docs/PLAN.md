@@ -20,7 +20,7 @@ The owner asked for the full path early, so 1.2 and the core of M2 and M3 were b
 - [x] **1.2e Copying.** Duplicate a slide or an element, copy and paste elements between slides, and drag slides into order.
 - [x] **1.2f Slide templates.** Requested by the owner. "Add slide" opens a gallery: blank, six built in, and the owner's own, saved from any slide. Images can be replaced in place. Own templates are kept in `templates/` in the data folder. They are not part of an export, and any future clean-up of unused images must keep the ones they use.
 - [x] **1.2g Brand colours.** Requested by the owner. The built-in templates come in the presentation's own colours and heading font, or in one of six ready-made sets. Later, perhaps: a logo, and recolouring existing slides.
-- [ ] **1.3 Reset and docs.** `npm run reset` for development data only, `.env.example`, `README.md`, lint, and a browser smoke test. README, `.env.example` and browser tests are done; reset and lint are not.
+- [x] **1.3 Reset and docs.** `npm run reset` for development data only, `.env.example`, `README.md`, `npm run lint`, and browser tests. Reset was tested in throwaway copies of the folders, including its question.
 - [ ] **1.4 Editing gaps.** A real slide background, multi-selection drag, visible snap lines, renaming slides, and reusing uploaded images.
 
 ## M2. Slides and player
