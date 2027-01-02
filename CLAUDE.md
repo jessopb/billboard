@@ -8,7 +8,7 @@ Local-first digital signage: design slides in a browser (GrapesJS), publish them
 
 ## Status
 
-The whole path works in development: edit, upload images, publish, loop in the Player. `docs/PLAN.md` has the details. `README.md` lists the commands; run `npm run typecheck`, `npm test` and `npm run test:e2e` before calling a step finished.
+The whole path works in development: edit, upload images, publish, loop in the Player. `docs/PLAN.md` has the details. `README.md` lists the commands; run `npm run lint`, `npm run typecheck`, `npm test` and `npm run test:e2e` before calling a step finished.
 
 ## Rules
 

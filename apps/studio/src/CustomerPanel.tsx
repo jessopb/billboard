@@ -46,6 +46,8 @@ export function CustomerPanel({ id, onClose, onChanged }: { id: string; onClose(
     refresh().catch((error: Error) => setProblem(`The customer could not be loaded: ${error.message}`));
     const timer = setInterval(() => refresh().catch(() => {}), 10_000);
     return () => clearInterval(timer);
+    // Once: every customer gets a panel of its own.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const change = (status: CustomerStatus) => run('Not changed', () => changeCustomer(id, { status }));

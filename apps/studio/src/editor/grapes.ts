@@ -275,7 +275,7 @@ export function createGrapesEditor({ container, canvas, document, onState, onEdi
   function copyOf(component: Component): ElementCopy {
     const { attributes, components, ...rest } = JSON.parse(JSON.stringify(component)) as Record<string, unknown>;
     if (rest.type === 'textnode') return rest;
-    const { id, ...others } = (attributes ?? {}) as Record<string, unknown>;
+    const { id: _id, ...others } = (attributes ?? {}) as Record<string, unknown>;
     const style = component.getStyle();
     return {
       ...rest,
